@@ -77,9 +77,9 @@ export function Overlays() {
           {overlay.type === 'logout' && (
             <>
               <DialogTitle>Log out of your account?</DialogTitle>
-              <DialogDescription>You can return to the dashboard in this design preview.</DialogDescription>
+              <DialogDescription>You will need to sign in again to view your account.</DialogDescription>
               <div className="mt-6 flex gap-3">
-                <Button onClick={() => void wealth.logout().then(() => navigate('/signed-out'))}>Log out</Button>
+                <Button onClick={() => void wealth.logout().then(() => navigate('/login'))}>Log out</Button>
                 <Button variant="ghost" onClick={close}>Cancel</Button>
               </div>
             </>
@@ -107,7 +107,7 @@ export function Overlays() {
           {overlay.type === 'cash-account' && data && (
             <>
               <DialogTitle>Choose an account</DialogTitle>
-              <DialogDescription>This sample account is available for funding requests.</DialogDescription>
+              <DialogDescription>Funding uses the cash account on your profile.</DialogDescription>
               <div className="mt-6 rounded-xl border border-[#e3e8f0] p-4">
                 <p className="text-xs text-[#67758c]">Account</p>
                 <p className="mt-1 text-sm">Cash · {data.portfolio.cashAccount.mask}</p>
@@ -126,15 +126,15 @@ export function Overlays() {
             <>
               <DialogTitle>Sending your request</DialogTitle>
               <DialogDescription>
-                {overlay.kind === 'deposit' ? 'Preparing your deposit request for review.' : 'Preparing your withdrawal request for review.'}
+                {overlay.kind === 'deposit' ? 'Adding the amount to your available cash.' : 'Taking the amount from your available cash.'}
               </DialogDescription>
               <p className="mt-6 text-sm text-[#67758c]">Please wait a moment…</p>
             </>
           )}
           {overlay.type === 'deposit-success' && (
             <Success
-              title="Deposit request received"
-              body="Your account manager will review this request. Watch your email for the next update."
+              title="Deposit complete"
+              body="The amount has been added to your available cash."
               rows={[
                 ['Status', overlay.result.status],
                 ['Reference', overlay.result.reference],
@@ -145,8 +145,8 @@ export function Overlays() {
           )}
           {overlay.type === 'withdrawal-success' && (
             <Success
-              title="Withdrawal request received"
-              body="Your account manager will review this request. Watch your email for the next update."
+              title="Withdrawal complete"
+              body="The amount has been taken from your available cash."
               rows={[
                 ['Status', overlay.result.status],
                 ['Reference', overlay.result.reference],
@@ -173,12 +173,12 @@ export function Overlays() {
           {overlay.type === 'bank-transfer' && (
             <>
               <DialogTitle>Bank transfer</DialogTitle>
-              <DialogDescription>Your request will be reviewed by your account manager.</DialogDescription>
+              <DialogDescription>Confirmed deposits are added to your available cash.</DialogDescription>
               <dl className="mt-6 grid gap-3 text-sm">
                 <Row label="Method" value="Bank transfer" />
                 <Row label="Currency" value="GBP" />
               </dl>
-              <p className="mt-4 text-sm text-[#67758c]">Watch your email for your account manager’s response.</p>
+              <p className="mt-4 text-sm text-[#67758c]">The transfer is recorded against your cash account.</p>
             </>
           )}
         </DialogContent>
@@ -223,9 +223,8 @@ function MobileNav() {
         {links.map(([label, to]) => (
           <button key={to} type="button" className="h-12 text-left text-sm" onClick={() => { close(); navigate(to) }}>{label}</button>
         ))}
-        <button type="button" className="h-12 text-left text-sm" onClick={() => { close(); void logout().then(() => navigate('/signed-out')) }}>Logout</button>
+        <button type="button" className="h-12 text-left text-sm" onClick={() => { close(); void logout().then(() => navigate('/login')) }}>Logout</button>
       </div>
-      <p className="mt-6 text-xs text-[#67758c]">Design concept · Sample account</p>
       <Button variant="outline" className="mt-4 w-full" onClick={close}>Close menu</Button>
     </div>
   )
@@ -244,7 +243,7 @@ function AllocationDetail() {
         <Row label="Portfolio share" value={`${slice.share.toFixed(1)}%`} />
         <Row label={slice.detailLabel} value={money(slice.detailValue)} />
       </dl>
-      <p className="mt-4 text-xs text-[#67758c]">Illustrative portfolio · GBP</p>
+      <p className="mt-4 text-xs text-[#67758c]">Recorded portfolio · GBP</p>
       <Button className="mt-5" variant="ghost" onClick={close}>Done</Button>
     </>
   )
@@ -261,7 +260,7 @@ function TransactionDetail() {
       <p className={`mt-4 font-display text-[32px] leading-[45px] ${row.amount >= 0 ? 'text-[#16816b]' : ''}`}>{money(row.amount, true)}</p>
       <dl className="mt-4 grid gap-3 text-sm">
         <Row label="Status" value={row.status} />
-        <Row label="Account" value={row.account === 'Cash account' ? 'Cash · •••• 1052' : row.account} />
+        <Row label="Account" value={row.account} />
       </dl>
     </>
   )
@@ -273,7 +272,7 @@ function PerformanceDetail() {
   return (
     <>
       <DialogTitle>Portfolio performance</DialogTitle>
-      <DialogDescription>Portfolio value at each period end. Sample data.</DialogDescription>
+      <DialogDescription>Portfolio value from the balances recorded on your account.</DialogDescription>
       <dl className="mt-6 grid gap-3 text-sm">
         {points.map((point) => (
           <Row key={point.label} label={point.label} value={money(point.value)} />
@@ -293,7 +292,7 @@ function AmountPicker({ kind }: { kind: 'deposit' | 'withdrawal' }) {
     <>
       <DialogTitle>Choose an amount</DialogTitle>
       <DialogDescription>
-        {kind === 'deposit' ? 'Select an amount to preview the deposit flow.' : `Available cash: ${money(cash)}. Select an amount to continue.`}
+        {kind === 'deposit' ? 'Select an amount to add to your cash account.' : `Available cash: ${money(cash)}. Select an amount to continue.`}
       </DialogDescription>
       <div className="mt-6 flex flex-col gap-3">
         {options.map((amount) => (
@@ -309,11 +308,6 @@ function AmountPicker({ kind }: { kind: 'deposit' | 'withdrawal' }) {
             {money(amount)}{kind === 'withdrawal' && amount === cash ? ' · Full balance' : ''}
           </Button>
         ))}
-        {kind === 'withdrawal' && (
-          <Button variant="outline" onClick={() => { wealth.setWithdrawAmount(10000); wealth.setOverlay({ type: 'insufficient' }) }}>
-            £10,000.00 · Preview validation
-          </Button>
-        )}
         <Button variant="ghost" onClick={wealth.close}>Cancel</Button>
       </div>
     </>
@@ -359,14 +353,14 @@ function Review({ kind }: { kind: 'deposit' | 'withdrawal' }) {
       <DialogDescription>Check the details before confirming your request.</DialogDescription>
       <dl className="mt-6 grid gap-3 text-sm">
         <Row label="Amount" value={money(amount)} />
-        <Row label="Account" value="Cash · •••• 1052" />
-        <Row label={kind === 'deposit' ? 'Method' : 'Destination'} value={kind === 'deposit' ? 'Bank transfer' : `Linked bank · ${wealth.data?.banking.accountNumberMasked}`} />
-        <Row label="Status after submission" value="Awaiting review" />
+        <Row label="Account" value={wealth.data?.portfolio.cashAccount.label ?? 'Cash account'} />
+        <Row label={kind === 'deposit' ? 'Method' : 'Destination'} value={kind === 'deposit' ? 'Bank transfer' : `Linked bank · ${wealth.data?.banking.accountNumberMasked || 'not added yet'}`} />
+        <Row label="Status after confirmation" value="Completed" />
         <Row label="Cash after completion" value={money(after)} />
       </dl>
-      <p className="mt-4 text-xs text-[#67758c]">This is a design preview. No money will be moved.</p>
+      <p className="mt-4 text-xs text-[#67758c]">Your available cash updates as soon as you confirm.</p>
       {wealth.actionError && <p className="mt-3 text-sm text-[#896b24]">{wealth.actionError}</p>}
-      <Button className="mt-5 w-full" disabled={wealth.busy} onClick={() => void (kind === 'deposit' ? wealth.submitDeposit() : wealth.submitWithdrawal())}>
+      <Button className="mt-5 w-full" disabled={wealth.busy || amount < 0.01} onClick={() => void (kind === 'deposit' ? wealth.submitDeposit() : wealth.submitWithdrawal())}>
         Confirm request
       </Button>
     </>
@@ -384,7 +378,7 @@ function Success({ title, body, rows }: { title: string; body: string; rows: [st
           <Row key={label} label={label} value={value} />
         ))}
       </dl>
-      <p className="mt-4 text-xs text-[#67758c]">Prototype confirmation · No live account changes</p>
+      <p className="mt-4 text-xs text-[#67758c]">Saved to your account.</p>
       <Button className="mt-5" onClick={close}>Done</Button>
     </>
   )

@@ -1,6 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { useLocation } from 'react-router-dom'
-import { api, type Account, type Banking, type Bootstrap, type DocumentDetail, type FundingResult } from '@/lib/api'
+import { api, ApiError, type Account, type Banking, type Bootstrap, type DocumentDetail, type FundingResult } from '@/lib/api'
 
 export type Overlay =
   | { type: 'none' }
@@ -28,8 +27,11 @@ export type Overlay =
   | { type: 'insufficient' }
   | { type: 'bank-transfer' }
 
+export type AuthState = 'loading' | 'anonymous' | 'ready' | 'error'
+
 type WealthValue = {
   data: Bootstrap | null
+  auth: AuthState
   loading: boolean
   error: string
   overlay: Overlay
@@ -52,7 +54,6 @@ type WealthValue = {
   submitWithdrawal: () => Promise<void>
   markRead: () => Promise<void>
   logout: () => Promise<void>
-  resume: () => Promise<void>
   busy: boolean
   actionError: string
 }
@@ -60,14 +61,13 @@ type WealthValue = {
 const WealthContext = createContext<WealthValue | null>(null)
 
 export function WealthProvider({ children }: { children: ReactNode }) {
-  const location = useLocation()
-  const scenario = location.pathname === '/welcome' ? 'empty' : 'funded'
   const [data, setData] = useState<Bootstrap | null>(null)
+  const [auth, setAuth] = useState<AuthState>('loading')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [overlay, setOverlay] = useState<Overlay>({ type: 'none' })
-  const [depositAmount, setDepositAmount] = useState(5000)
-  const [withdrawAmount, setWithdrawAmount] = useState(2500)
+  const [depositAmount, setDepositAmount] = useState(0)
+  const [withdrawAmount, setWithdrawAmount] = useState(0)
   const [draft, setDraft] = useState<Account | null>(null)
   const [bankDraft, setBankDraft] = useState<Banking | null>(null)
   const [document, setDocument] = useState<DocumentDetail | null>(null)
@@ -77,16 +77,27 @@ export function WealthProvider({ children }: { children: ReactNode }) {
   const reload = useCallback(async () => {
     setError('')
     try {
-      const next = await api.bootstrap(scenario)
+      const next = await api.bootstrap()
       setData(next)
       setDraft(next.account)
       setBankDraft(next.banking)
+      setAuth('ready')
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Unable to load your account.')
+      const status = cause instanceof ApiError ? cause.status : 0
+      if (status === 401) {
+        setData(null)
+        setDraft(null)
+        setBankDraft(null)
+        setAuth('anonymous')
+        setError('')
+      } else {
+        setError(cause instanceof Error ? cause.message : 'Unable to load your account.')
+        setAuth((current) => (current === 'ready' ? 'ready' : 'error'))
+      }
     } finally {
       setLoading(false)
     }
-  }, [scenario])
+  }, [])
 
   useEffect(() => {
     void reload()
@@ -96,6 +107,7 @@ export function WealthProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<WealthValue>(() => ({
     data,
+    auth,
     loading,
     error,
     overlay,
@@ -135,7 +147,7 @@ export function WealthProvider({ children }: { children: ReactNode }) {
         setOverlay({
           type: 'saved',
           title: 'Changes saved',
-          body: 'Your updated details are reflected in this prototype.',
+          body: 'Your updated details are saved on your account.',
           reference: result.reference,
         })
         await reload()
@@ -154,7 +166,7 @@ export function WealthProvider({ children }: { children: ReactNode }) {
         setOverlay({
           type: 'saved',
           title: 'Banking details saved',
-          body: 'Your linked account details have been updated in this prototype.',
+          body: 'Your linked account details have been saved.',
           reference: result.reference,
         })
         await reload()
@@ -201,14 +213,13 @@ export function WealthProvider({ children }: { children: ReactNode }) {
     },
     logout: async () => {
       await api.logout()
-      setData((current) => (current ? { ...current, session: { ...current.session, signedIn: false } } : current))
+      setData(null)
+      setDraft(null)
+      setBankDraft(null)
+      setAuth('anonymous')
       setOverlay({ type: 'none' })
     },
-    resume: async () => {
-      await api.resume()
-      await reload()
-    },
-  }), [actionError, bankDraft, busy, data, depositAmount, document, draft, error, loading, overlay, reload, withdrawAmount])
+  }), [actionError, auth, bankDraft, busy, data, depositAmount, document, draft, error, loading, overlay, reload, withdrawAmount])
 
   return <WealthContext.Provider value={value}>{children}</WealthContext.Provider>
 }

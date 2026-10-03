@@ -40,7 +40,7 @@ export function AccountPage() {
           <div className="mt-6 grid gap-4 sm:grid-cols-[140px_1fr_1fr]">
             <Field label="Title">
               <button type="button" className="flex h-12 items-center justify-between rounded-lg border border-[#e3e8f0] px-3 text-left text-sm font-normal" onClick={() => setOverlay({ type: 'title' })}>
-                {draft.title}
+                {draft.title || 'Select title'}
               </button>
             </Field>
             <Field label="First name"><Input value={draft.firstName} onChange={(event) => set('firstName', event.target.value)} /></Field>
@@ -71,7 +71,7 @@ export function AccountPage() {
           </div>
           <Field label="Country" className="mt-4">
             <button type="button" className="flex h-12 items-center justify-between rounded-lg border border-[#e3e8f0] px-3 text-left text-sm font-normal" onClick={() => setOverlay({ type: 'country' })}>
-              {draft.country}
+              {draft.country || 'Select country'}
             </button>
           </Field>
           {actionError && <p className="mt-4 text-sm text-[#896b24]">{actionError}</p>}
@@ -79,7 +79,7 @@ export function AccountPage() {
             <Button type="submit" disabled={busy}>Save changes</Button>
             <Button type="button" variant="ghost" onClick={() => setDraft(data.account)}>Cancel</Button>
           </div>
-          <p className="mt-4 text-xs text-[#67758c]">This preview uses fictional personal details.</p>
+          <p className="mt-4 text-xs text-[#67758c]">These details are saved to your account.</p>
         </form>
         <aside className="space-y-4">
           <section className="rounded-xl border border-[#e3e8f0] bg-white p-6">
@@ -112,7 +112,7 @@ export function DocumentsPage() {
       <section className="mt-6 rounded-xl border border-[#e3e8f0] bg-white p-8">
         <h2 className="font-display text-xl">Your documents</h2>
         <p className="text-sm text-[#67758c]">Statements and account documents in one place</p>
-        <p className="mt-4 text-xs tracking-wide text-[#67758c]">Sample documents</p>
+        <p className="mt-4 text-xs tracking-wide text-[#67758c]">Account documents</p>
         <div className="mt-3 divide-y divide-[#e3e8f0]">
           {data.documents.length === 0 && <p className="py-6 text-sm">No data to display</p>}
           {data.documents.map((item) => (
@@ -126,7 +126,7 @@ export function DocumentsPage() {
           ))}
         </div>
         {actionError && <p className="mt-3 text-sm text-[#896b24]">{actionError}</p>}
-        <p className="mt-4 text-xs text-[#67758c]">Document contents are illustrative in this design preview.</p>
+        <p className="mt-4 text-xs text-[#67758c]">Documents are prepared from your account records.</p>
       </section>
     </Shell>
   )

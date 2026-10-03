@@ -1,21 +1,24 @@
 import { useEffect } from 'react'
-import { Navigate, Outlet, Route, Routes, useParams } from 'react-router-dom'
+import { Navigate, Outlet, Route, Routes, useLocation, useParams } from 'react-router-dom'
 import { Overlays } from '@/components/Overlays'
 import { AccountPage, BankingPage, DocumentsPage } from '@/pages/AccountPage'
+import { LoginPage, RegisterPage } from '@/pages/AuthPage'
 import { FundingPage, MoneyPage } from '@/pages/FundingPage'
 import { InvestmentsPage } from '@/pages/InvestmentsPage'
 import { OverviewPage } from '@/pages/OverviewPage'
-import { SecurityPage, SignedOutPage } from '@/pages/SecurityPage'
+import { SecurityPage } from '@/pages/SecurityPage'
 import { useWealth } from '@/wealth'
 
 export default function App() {
   return (
     <>
       <Routes>
-        <Route path="/signed-out" element={<SignedOutPage />} />
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/register" element={<RegisterPage />} />
+        <Route path="/signed-out" element={<Navigate to="/login" replace />} />
+        <Route path="/welcome" element={<Navigate to="/" replace />} />
         <Route element={<Guard />}>
           <Route path="/" element={<OverviewPage />} />
-          <Route path="/welcome" element={<OverviewPage empty />} />
           <Route path="/investments" element={<InvestmentsPage />} />
           <Route path="/investments/:focus" element={<InvestmentsPage />} />
           <Route path="/funding" element={<FundingPage />} />
@@ -35,15 +38,16 @@ export default function App() {
 }
 
 function Guard() {
-  const { data, loading, error, reload } = useWealth()
-  if (loading && !data) {
+  const location = useLocation()
+  const { data, auth, error, reload } = useWealth()
+  if (auth === 'loading') {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#f5f7fb] px-6">
         <p className="text-sm text-[#67758c]">Loading your portfolio…</p>
       </div>
     )
   }
-  if (!data) {
+  if (auth === 'error' && !data) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#f5f7fb] px-6">
         <div className="max-w-md rounded-xl bg-white p-8 text-center">
@@ -54,7 +58,7 @@ function Guard() {
       </div>
     )
   }
-  if (!data.session.signedIn) return <Navigate to="/signed-out" replace />
+  if (auth !== 'ready' || !data) return <Navigate to="/login" replace state={{ from: location.pathname }} />
   return <Outlet />
 }
 

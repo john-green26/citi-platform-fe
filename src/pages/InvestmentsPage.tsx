@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { Shell } from '@/components/Shell'
-import { SummaryStrip } from '@/pages/OverviewPage'
+import { Button } from '@/components/ui/button'
+import { SummaryStrip, Status } from '@/pages/OverviewPage'
 import { money } from '@/lib/format'
+import { ApiError, api } from '@/lib/api'
 import { useWealth } from '@/wealth'
-import { Status } from '@/pages/OverviewPage'
 
 const filters = [
   { key: 'all', label: 'All accounts', to: '/investments' },
@@ -15,8 +16,11 @@ const filters = [
 
 export function InvestmentsPage() {
   const { focus = 'all' } = useParams()
-  const { data } = useWealth()
+  const { data, reload } = useWealth()
   const [query, setQuery] = useState('')
+  const [moveAmount, setMoveAmount] = useState('')
+  const [moveError, setMoveError] = useState('')
+  const [moving, setMoving] = useState(false)
   if (!data) return null
   const featured = data.portfolio.investments.find((item) => item.key === focus) ?? null
   const rows = data.portfolio.investments.filter((item) => {
@@ -26,7 +30,7 @@ export function InvestmentsPage() {
   })
 
   return (
-    <Shell crumb="Your investments" title="Your investments" subtitle="Explore your trading, bond and term deposit accounts.">
+    <Shell crumb="Your investments" title="Your investments" subtitle="Trading, bonds, and term deposits recorded on your account.">
       <SummaryStrip summary={data.account.summary} />
       <div className="mt-8 flex flex-wrap gap-2">
         {filters.map((filter) => (
@@ -42,15 +46,39 @@ export function InvestmentsPage() {
           <p className="mt-1 text-xs text-[#67758c]">Current account value</p>
           <div className="mt-6 grid gap-6 sm:grid-cols-2">
             <div>
+              <p className="text-xs text-[#67758c]">Amount invested</p>
+              <p className="mt-1 text-lg">{money(featured.invested)}</p>
+            </div>
+            <div>
               <p className="text-xs text-[#67758c]">{featured.profitLabel}</p>
               <p className="mt-1 text-lg text-[#16816b]">{money(featured.profit)}</p>
             </div>
-            <div>
-              <p className="text-xs text-[#67758c]">Illustrative estimate</p>
-              <p className="mt-1 text-lg">{money(featured.illustrative)}</p>
-            </div>
           </div>
-          <p className="mt-4 text-xs text-[#67758c]">Illustrative estimate</p>
+          <p className="mt-4 text-xs text-[#67758c]">
+            {featured.currentValue === 0 ? 'No balance recorded on this account yet.' : 'This balance is the amount recorded on your account.'}
+          </p>
+          <form
+            className="mt-6 flex flex-wrap items-end gap-3"
+            onSubmit={(event) => {
+              event.preventDefault()
+              void move('in')
+            }}
+          >
+            <label className="flex min-w-[180px] flex-1 flex-col gap-2 text-sm font-medium">
+              Move cash (GBP)
+              <input
+                inputMode="decimal"
+                value={moveAmount}
+                onChange={(event) => setMoveAmount(event.target.value)}
+                placeholder="0.00"
+                className="h-12 rounded-lg border border-[#e3e8f0] px-3 font-normal outline-none focus:border-[#2458dc]"
+              />
+            </label>
+            <Button type="submit" disabled={moving}>Move in</Button>
+            <Button type="button" variant="outline" disabled={moving} onClick={() => void move('out')}>Move back to cash</Button>
+          </form>
+          <p className="mt-3 text-xs text-[#67758c]">Available cash {money(data.portfolio.summary.availableCash)}. These records are not live market prices.</p>
+          {moveError && <p className="mt-2 text-sm text-[#896b24]">{moveError}</p>}
         </section>
       )}
       <section className="mt-6 rounded-xl border border-[#e3e8f0] bg-white p-6">
@@ -77,8 +105,28 @@ export function InvestmentsPage() {
             </div>
           ))}
         </div>
-        <p className="mt-4 text-xs text-[#67758c]">Values and holdings are illustrative. This screen is a visual concept using sample data.</p>
+        <p className="mt-4 text-xs text-[#67758c]">Values are the balances recorded on your accounts.</p>
       </section>
     </Shell>
   )
+
+  async function move(direction: 'in' | 'out') {
+    if (!featured) return
+    const amount = Number(moveAmount.replace(/,/g, ''))
+    if (!Number.isFinite(amount) || amount <= 0) {
+      setMoveError('Enter an amount greater than zero.')
+      return
+    }
+    setMoving(true)
+    setMoveError('')
+    try {
+      await api.transfer(featured.key, amount, direction)
+      setMoveAmount('')
+      await reload()
+    } catch (cause) {
+      setMoveError(cause instanceof ApiError ? cause.message : 'Unable to move cash.')
+    } finally {
+      setMoving(false)
+    }
+  }
 }

@@ -14,7 +14,7 @@ import {
   Wallet,
 } from 'lucide-react'
 import { type ReactNode } from 'react'
-import { NavLink, useNavigate } from 'react-router-dom'
+import { NavLink } from 'react-router-dom'
 import { Logo } from '@/components/Logo'
 import { useWealth } from '@/wealth'
 import { cn } from '@/lib/utils'
@@ -68,7 +68,6 @@ export function Shell({
   const { data, setOverlay } = useWealth()
   const account = data?.account
   const unread = data?.notifications.unread ?? 0
-  const navigate = useNavigate()
 
   return (
     <div className="min-h-screen bg-[#f5f7fb] lg:grid lg:grid-cols-[232px_1fr]">
@@ -117,7 +116,6 @@ export function Shell({
             <span className="text-[#1b2846]">{crumb}</span>
           </div>
           <div className="ml-auto hidden items-center gap-3 lg:flex">
-            <span className="rounded-lg bg-[#f5f7fb] px-2 py-1 text-[11px] text-[#67758c]">Design concept · Sample data</span>
             <button type="button" className="flex size-9 items-center justify-center rounded-lg hover:bg-[#f5f7fb]" aria-label="Quick navigation" onClick={() => setOverlay({ type: 'search' })}>
               <Search className="size-5" />
             </button>
@@ -139,11 +137,8 @@ export function Shell({
             {actions}
           </div>
           {children}
-          <footer className="mt-8 flex flex-wrap items-center justify-between gap-3 text-[11px] text-[#67758c]">
+          <footer className="mt-8 text-[11px] text-[#67758c]">
             <span>© 2026 Citi Prime Brokerage. All rights reserved.</span>
-            <button type="button" className="hover:text-[#2458dc]" onClick={() => navigate(locationAware())}>
-              {crumb === 'Welcome, Alexander' ? 'View funded portfolio' : 'Preview empty account'}
-            </button>
           </footer>
         </main>
         <nav className="fixed inset-x-0 bottom-0 z-20 grid h-[72px] grid-cols-4 border-t border-[#e3e8f0] bg-white lg:hidden">
@@ -155,10 +150,6 @@ export function Shell({
       </div>
     </div>
   )
-}
-
-function locationAware() {
-  return window.location.pathname === '/welcome' ? '/' : '/welcome'
 }
 
 function Bottom({ to, label, icon: Icon }: { to: string; label: string; icon: typeof LayoutGrid }) {

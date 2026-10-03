@@ -6,15 +6,17 @@ import { Button } from '@/components/ui/button'
 import { money, moneyWhole } from '@/lib/format'
 import { useWealth } from '@/wealth'
 
-export function OverviewPage({ empty = false }: { empty?: boolean }) {
+export function OverviewPage() {
   const { data, setOverlay } = useWealth()
   const navigate = useNavigate()
   const [period, setPeriod] = useState<'1M' | '6M' | 'YTD'>('6M')
   const [activeSlice, setActiveSlice] = useState('')
   if (!data) return null
-  const summary = empty ? data.portfolio.summary : data.account.summary
+  const summary = data.account.summary
+  const empty = summary.currentBalance === 0 && data.transactions.length === 0
   const recent = data.transactions.filter((row) => row.recent).slice(0, 3)
   const deposits = data.transactions.filter((row) => row.deposit)
+  const name = data.account.firstName
   const cards = [
     { key: 'total', name: 'Invested total', value: summary.activelyInvested, note: `Portfolio growth: ${money(summary.growthToDate)}`, to: '/investments/trading' },
     ...data.portfolio.investments.map((item) => ({
@@ -28,9 +30,9 @@ export function OverviewPage({ empty = false }: { empty?: boolean }) {
 
   return (
     <Shell
-      crumb={empty ? 'Welcome, Alexander' : 'Portfolio overview'}
-      title={empty ? 'Welcome, Alexander' : 'Portfolio overview'}
-      subtitle={empty ? 'Your account is ready. Start with your first deposit.' : 'Welcome back, Alexander. Here’s your wealth at a glance.'}
+      crumb={empty ? `Welcome, ${name}` : 'Portfolio overview'}
+      title={empty ? `Welcome, ${name}` : 'Portfolio overview'}
+      subtitle={empty ? 'Your account is open. Add cash when you are ready to begin.' : `Welcome back, ${name}. Here is the balance recorded on your account.`}
       actions={
         empty ? (
           <Button onClick={() => navigate('/add-funds')}>Add funds</Button>
@@ -80,7 +82,7 @@ export function OverviewPage({ empty = false }: { empty?: boolean }) {
               <PerformanceChart points={data.portfolio.performance[period]} onExplore={() => setOverlay({ type: 'performance' })} />
             </div>
             <p className="mt-3 flex items-center gap-2 text-[11px] text-[#67758c]">
-              <span className="size-[7px] bg-[#2458dc]" /> Portfolio value · Sample performance data
+              <span className="size-[7px] bg-[#2458dc]" /> Portfolio value from your recorded balances
             </p>
           </div>
           <div className="rounded-xl border border-[#e3e8f0] bg-white p-6">
@@ -95,7 +97,7 @@ export function OverviewPage({ empty = false }: { empty?: boolean }) {
                   onSelect={(key) => setOverlay({ type: 'allocation', key })}
                 />
                 <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-                  <span className="font-display text-xl">4</span>
+                  <span className="font-display text-xl">{data.portfolio.allocation.length}</span>
                   <span className="text-[11px] text-[#67758c]">accounts</span>
                 </div>
               </div>
@@ -142,17 +144,17 @@ export function OverviewPage({ empty = false }: { empty?: boolean }) {
           </button>
         ))}
       </section>
-      {!empty && <p className="mt-6 text-[11px] text-[#67758c]">Last updated 1 Oct 2026, 09:00</p>}
+      {!empty && <p className="mt-6 text-[11px] text-[#67758c]">Balances are the totals recorded on your account.</p>}
     </Shell>
   )
 }
 
-export function SummaryStrip({ summary }: { summary: { currentBalance: number; activelyInvested: number; growthToDate: number; projectedReturns: number } }) {
+export function SummaryStrip({ summary }: { summary: { currentBalance: number; activelyInvested: number; growthToDate: number; availableCash: number } }) {
   const items = [
     ['Current balance', money(summary.currentBalance), false],
     ['Actively invested', money(summary.activelyInvested), false],
-    ['Growth to date', money(summary.growthToDate), true],
-    ['Projected returns', money(summary.projectedReturns), true],
+    ['Growth to date', money(summary.growthToDate), summary.growthToDate > 0],
+    ['Available cash', money(summary.availableCash), false],
   ] as const
   return (
     <div className="grid gap-6 sm:grid-cols-2 xl:grid-cols-4">
@@ -172,6 +174,7 @@ export function ActivityTable({ rows, onOpen }: { rows: { reference: string; tit
       <div className="grid min-w-[720px] grid-cols-[1.6fr_1fr_1fr_0.9fr_0.7fr] bg-[#f5f7fb] px-3 py-2 text-[11px] font-medium text-[#67758c]">
         <span>TRANSACTION</span><span>ACCOUNT</span><span>DATE</span><span>STATUS</span><span>AMOUNT</span>
       </div>
+      {rows.length === 0 && <p className="px-3 py-6 text-sm text-[#67758c]">No activity yet</p>}
       {rows.map((row) => (
         <button key={row.reference} type="button" className="grid min-w-[720px] w-full grid-cols-[1.6fr_1fr_1fr_0.9fr_0.7fr] items-center border-b border-[#e3e8f0] px-3 py-4 text-left text-xs" onClick={() => onOpen(row.reference)}>
           <span>{row.title}</span>

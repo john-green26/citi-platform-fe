@@ -1,6 +1,6 @@
 # Citi Prime Brokerage
 
-Vite + React + TypeScript client for the personal wealth dashboard. It reads and updates the Nest API over HTTP.
+Vite + React + TypeScript client for personal wealth accounts. Sign in to see your own cash, holdings, and activity. The figures come from the API for the signed-in person.
 
 The API is a separate repository: [new-platform-be](https://github.com/rashidpkn/new-platform-be).
 
@@ -14,9 +14,9 @@ cp .env.example .env
 npm run dev
 ```
 
-The dev server binds to [http://127.0.0.1:4317](http://127.0.0.1:4317).
+The dev server binds to [http://127.0.0.1:4317](http://127.0.0.1:4317). Open that host, or `http://localhost:4317`. Visitors who are not signed in are sent to the login page.
 
-`VITE_API_URL` is the base URL of the API. `.env.example` sets it to `http://127.0.0.1:4318/api`. The client uses that same default when the env file is absent. Do not commit `.env`.
+Leave `VITE_API_URL` unset unless the API is on another host. The client then calls `http://<the page hostname>:4318/api` and sends the httpOnly session cookie with each request. Do not commit `.env`.
 
 ## Scripts
 
@@ -26,4 +26,6 @@ The dev server binds to [http://127.0.0.1:4317](http://127.0.0.1:4317).
 
 ## Screens
 
-Portfolio overview, empty welcome state, trading, bonds, term deposits, funding activity, add funds, withdraw funds, account details, documents, banking details, set password, and the signed-out preview. Search, notifications, the account menu, allocation details, and transaction details open as dialogs. Below the `lg` breakpoint the sidebar becomes a full-screen menu and a bottom navigation bar.
+Login, register, portfolio overview, trading, bonds, term deposits, funding activity, add funds, withdraw funds, account details, documents, banking details, and change password. A new account shows an empty portfolio until you add funds. Search, notifications, the account menu, allocation details, and transaction details open as dialogs. Below the `lg` breakpoint the sidebar becomes a full-screen menu and a bottom navigation bar.
+
+Holdings are the balances recorded on your account. The app does not show live market prices.

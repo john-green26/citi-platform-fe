@@ -37,7 +37,7 @@ export function SecurityPage() {
       setOverlay({
         type: 'saved',
         title: 'Password updated',
-        body: 'Your security preferences have been updated in this prototype.',
+        body: 'Your password has been updated.',
         reference: result.reference,
       })
     } catch (cause) {
@@ -61,13 +61,13 @@ export function SecurityPage() {
           <li><p className="font-medium">Add another layer</p><p className="text-xs text-[#a6bef7]">Review additional security options in your account.</p></li>
           <li><p className="font-medium">Keep it private</p><p className="text-xs text-[#a6bef7]">Never share your password with anyone.</p></li>
         </ul>
-        <p className="mt-auto pt-10 text-xs text-[#a6bef7]">Design concept · No credentials are collected</p>
+        <p className="mt-auto pt-10 text-xs text-[#a6bef7]">Your password is stored as a hash.</p>
       </aside>
       <main className="flex items-center justify-center bg-white px-6 py-12">
         <form className="w-full max-w-[488px]" onSubmit={(event) => { event.preventDefault(); void submit() }}>
           <span className="inline-flex h-6 items-center rounded-lg bg-[#edf3ff] px-2 text-[11px] font-medium text-[#2458dc]">STEP 1 OF 1</span>
-          <h2 className="mt-4 font-display text-[32px] leading-[45px]">Set your password</h2>
-          <p className="mt-2 text-sm text-[#67758c]">Create a new password for your online banking account.</p>
+          <h2 className="mt-4 font-display text-[32px] leading-[45px]">Change your password</h2>
+          <p className="mt-2 text-sm text-[#67758c]">Choose a new password for this account. It replaces the one you signed in with.</p>
           <PasswordField label="Password" value={password} shown={show} onToggle={() => setShow((value) => !value)} onChange={setPassword} />
           <div className="mt-4">
             <div className="grid grid-cols-4 gap-2">
@@ -93,7 +93,6 @@ export function SecurityPage() {
           {error && <p className="mt-3 text-sm text-[#896b24]">{error}</p>}
           <Button className="mt-6 w-full" disabled={busy}>Set new password</Button>
           <Button type="button" variant="ghost" className="mt-2 w-full" onClick={() => navigate('/account')}>Back to account</Button>
-          <Button type="button" variant="ghost" className="w-full" onClick={() => navigate('/')}>Skip setting new password</Button>
         </form>
       </main>
     </div>
@@ -121,22 +120,6 @@ function PasswordField({
         <input id={id} className="w-full outline-none" type={shown ? 'text' : 'password'} value={value} onChange={(event) => onChange(event.target.value)} autoComplete="new-password" />
         <button type="button" className="text-xs text-[#2458dc]" onClick={onToggle}>{shown ? 'Hide' : 'Show'}</button>
       </span>
-    </div>
-  )
-}
-
-export function SignedOutPage() {
-  const navigate = useNavigate()
-  const { resume, error } = useWealth()
-  return (
-    <div className="flex min-h-screen items-center justify-center bg-[#f5f7fb] px-6">
-      <div className="w-full max-w-[520px] rounded-xl bg-white p-8">
-        <Logo />
-        <h1 className="mt-8 font-display text-[32px] leading-[45px]">You’re logged out</h1>
-        <p className="mt-3 text-sm text-[#67758c]">Your session has ended in this prototype.</p>
-        {error && <p className="mt-3 text-sm text-[#896b24]">{error}</p>}
-        <Button className="mt-6 w-full" onClick={() => void resume().then(() => navigate('/'))}>Return to dashboard preview</Button>
-      </div>
     </div>
   )
 }

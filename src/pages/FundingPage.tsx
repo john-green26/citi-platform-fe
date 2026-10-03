@@ -94,15 +94,15 @@ export function MoneyPage({ mode }: { mode: 'deposit' | 'withdrawal' }) {
           )}
           <p className="mt-6 text-sm text-[#67758c]">
             {mode === 'deposit'
-              ? 'Upon confirmation, your deposit request will be submitted for review by your account manager.'
-              : 'Review before you submit. Upon confirmation, your withdrawal request will be submitted for review by your account manager.'}
+              ? 'When you confirm, this amount is added to your available cash and saved on your account.'
+              : 'When you confirm, this amount is taken from your available cash and saved on your account.'}
           </p>
           {wealth.actionError && <p className="mt-3 text-sm text-[#896b24]">{wealth.actionError}</p>}
           <div className="mt-6 flex gap-3">
-            <Button onClick={() => wealth.setOverlay({ type: mode === 'deposit' ? 'review-deposit' : 'review-withdrawal' })}>
+            <Button disabled={amount < 0.01} onClick={() => wealth.setOverlay({ type: mode === 'deposit' ? 'review-deposit' : 'review-withdrawal' })}>
               {mode === 'deposit' ? 'Review deposit' : 'Review withdrawal'}
             </Button>
-            <Button variant="ghost" onClick={() => { if (mode === 'deposit') wealth.setDepositAmount(5000); else wealth.setWithdrawAmount(2500) }}>Cancel</Button>
+            <Button variant="ghost" onClick={() => { if (mode === 'deposit') wealth.setDepositAmount(0); else wealth.setWithdrawAmount(0) }}>Cancel</Button>
           </div>
         </section>
         <aside className="h-fit rounded-xl border border-[#e3e8f0] bg-white p-6">
@@ -112,7 +112,7 @@ export function MoneyPage({ mode }: { mode: 'deposit' | 'withdrawal' }) {
             <div className="flex justify-between"><dt className="text-[#67758c]">{mode === 'deposit' ? 'Deposit amount' : 'Withdrawal amount'}</dt><dd>{money(amount)}</dd></div>
             <div className="flex justify-between"><dt className="text-[#67758c]">Cash after completion</dt><dd>{money(after)}</dd></div>
           </dl>
-          <p className="mt-4 text-xs text-[#67758c]">Preview only · Figures shown are sample data.</p>
+          <p className="mt-4 text-xs text-[#67758c]">Your available cash updates when you confirm.</p>
           <div className="mt-6 rounded-xl bg-[#f5f7fb] p-4">
             <p className="text-sm font-medium">Stay informed</p>
             <p className="mt-2 text-sm text-[#67758c]">Please monitor your email for our response. You can also track the request in your funding activity.</p>
