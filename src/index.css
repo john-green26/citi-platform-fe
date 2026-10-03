@@ -1,0 +1,38 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Manrope", "Inter", ui-sans-serif, sans-serif;
+  --color-ink: #1b2846;
+  --color-muted: #67758c;
+  --color-line: #e3e8f0;
+  --color-canvas: #f5f7fb;
+  --color-blue: #2458dc;
+  --color-pale: #edf3ff;
+  --color-navy: #101b3e;
+  --color-soft: #a6bef7;
+  --color-green: #16816b;
+  --color-green-bg: #eaf7f1;
+  --color-gold: #896b24;
+  --color-gold-bg: #fbf4de;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+}
+
+button,
+a,
+input,
+select {
+  font: inherit;
+}
