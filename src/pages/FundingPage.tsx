@@ -1,8 +1,6 @@
 import { Link } from 'react-router-dom'
 import { SummaryStrip } from '@/pages/OverviewPage'
 import { Shell } from '@/components/Shell'
-import { Button } from '@/components/ui/button'
-import { Field, Input } from '@/components/ui/input'
 import { money } from '@/lib/format'
 import { useWealth } from '@/wealth'
 
@@ -11,7 +9,7 @@ export function FundingPage() {
   if (!data) return null
   const rows = data.transactions.filter((row) => row.funding)
   return (
-    <Shell crumb="Funding activity" title="Funding activity" subtitle="Review your deposits, withdrawals and funding requests.">
+    <Shell crumb="Funding activity" title="Funding activity" subtitle="Deposits and withdrawals recorded on your account. These rows are read-only.">
       <SummaryStrip summary={data.account.summary} />
       <section className="mt-8 rounded-xl border border-[#e3e8f0] bg-white p-6">
         <h2 className="font-display text-xl">Deposits & withdrawals</h2>
@@ -37,89 +35,21 @@ export function FundingPage() {
 }
 
 export function MoneyPage({ mode }: { mode: 'deposit' | 'withdrawal' }) {
-  const wealth = useWealth()
-  const { data } = wealth
+  const { data } = useWealth()
   if (!data) return null
-  const amount = mode === 'deposit' ? wealth.depositAmount : wealth.withdrawAmount
-  const cash = data.portfolio.summary.availableCash
-  const after = mode === 'deposit' ? cash + amount : cash - amount
-  const steps = ['Details', 'Review', 'Confirmation']
+  const label = mode === 'deposit' ? 'Deposits' : 'Withdrawals'
   return (
-    <Shell
-      crumb={mode === 'deposit' ? 'Add funds' : 'Withdraw funds'}
-      title={mode === 'deposit' ? 'Add funds' : 'Withdraw funds'}
-      subtitle={mode === 'deposit' ? 'Add money to your account with a bank transfer.' : 'Move available cash to your linked bank account.'}
-    >
+    <Shell crumb={label} title={label} subtitle="These records are read-only. Your account team records the movement.">
       <SummaryStrip summary={data.account.summary} />
-      <ol className="mt-8 flex gap-6 text-sm">
-        {steps.map((step, index) => (
-          <li key={step} className={index === 0 ? 'font-medium text-[#2458dc]' : 'text-[#67758c]'}>{index + 1}. {step}</li>
-        ))}
-      </ol>
-      <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1.6fr)_320px]">
-        <section className="rounded-xl border border-[#e3e8f0] bg-white p-8">
-          <h2 className="font-display text-xl">{mode === 'deposit' ? 'Deposit details' : 'Withdrawal details'}</h2>
-          <p className="mt-1 text-sm text-[#67758c]">Enter an amount and choose the account to use.</p>
-          <p className="mt-6 text-xs text-[#67758c]">Available cash balance</p>
-          <p className="font-display text-[26px] leading-9">{money(cash)}</p>
-          <button type="button" className="mt-6 w-full rounded-lg border border-[#e3e8f0] p-3 text-left text-sm" onClick={() => wealth.setOverlay({ type: 'cash-account' })}>
-            <span className="block text-xs text-[#67758c]">{mode === 'deposit' ? 'Deposit into' : 'Withdraw from'}</span>
-            Cash account · GBP · {data.portfolio.cashAccount.mask}
-          </button>
-          <div className="mt-4 flex gap-3">
-            <Field label="Amount (GBP)" className="flex-1">
-              <Input
-                inputMode="decimal"
-                value={amount.toFixed(2)}
-                onChange={(event) => {
-                  const next = Number(event.target.value.replace(/,/g, ''))
-                  if (Number.isFinite(next)) {
-                    if (mode === 'deposit') wealth.setDepositAmount(next)
-                    else wealth.setWithdrawAmount(next)
-                  }
-                }}
-              />
-            </Field>
-            <Button className="mt-7" variant="outline" onClick={() => wealth.setOverlay({ type: mode === 'deposit' ? 'choose-deposit' : 'choose-withdrawal' })}>
-              Choose an amount
-            </Button>
-          </div>
-          <p className="mt-3 text-xs text-[#67758c]">
-            {mode === 'deposit' ? 'Your deposit will be held as cash until you invest.' : `Available to withdraw: ${money(cash)}`}
-          </p>
-          {mode === 'deposit' ? (
-            <button type="button" className="mt-4 text-sm text-[#2458dc]" onClick={() => wealth.setOverlay({ type: 'bank-transfer' })}>Payment method · Bank transfer</button>
-          ) : (
-            <p className="mt-4 text-sm">Send to · Linked bank account · {data.banking.accountNumberMasked}</p>
-          )}
-          <p className="mt-6 text-sm text-[#67758c]">
-            {mode === 'deposit'
-              ? 'When you confirm, this amount is added to your available cash and saved on your account.'
-              : 'When you confirm, this amount is taken from your available cash and saved on your account.'}
-          </p>
-          {wealth.actionError && <p className="mt-3 text-sm text-[#896b24]">{wealth.actionError}</p>}
-          <div className="mt-6 flex gap-3">
-            <Button disabled={amount < 0.01} onClick={() => wealth.setOverlay({ type: mode === 'deposit' ? 'review-deposit' : 'review-withdrawal' })}>
-              {mode === 'deposit' ? 'Review deposit' : 'Review withdrawal'}
-            </Button>
-            <Button variant="ghost" onClick={() => { if (mode === 'deposit') wealth.setDepositAmount(0); else wealth.setWithdrawAmount(0) }}>Cancel</Button>
-          </div>
-        </section>
-        <aside className="h-fit rounded-xl border border-[#e3e8f0] bg-white p-6">
-          <h2 className="font-display text-xl">At a glance</h2>
-          <dl className="mt-4 grid gap-3 text-sm">
-            <div className="flex justify-between"><dt className="text-[#67758c]">Available cash</dt><dd>{money(cash)}</dd></div>
-            <div className="flex justify-between"><dt className="text-[#67758c]">{mode === 'deposit' ? 'Deposit amount' : 'Withdrawal amount'}</dt><dd>{money(amount)}</dd></div>
-            <div className="flex justify-between"><dt className="text-[#67758c]">Cash after completion</dt><dd>{money(after)}</dd></div>
-          </dl>
-          <p className="mt-4 text-xs text-[#67758c]">Your available cash updates when you confirm.</p>
-          <div className="mt-6 rounded-xl bg-[#f5f7fb] p-4">
-            <p className="text-sm font-medium">Stay informed</p>
-            <p className="mt-2 text-sm text-[#67758c]">Please monitor your email for our response. You can also track the request in your funding activity.</p>
-            <Link to="/" className="mt-3 inline-block text-sm font-medium text-[#2458dc]">View portfolio</Link>
-          </div>
-        </aside>
-      </div>
+      <section className="mt-8 rounded-xl border border-[#e3e8f0] bg-white p-8">
+        <h2 className="font-display text-xl">{label} are recorded for you</h2>
+        <p className="mt-2 max-w-xl text-sm text-[#67758c]">
+          You can review the amount, status, and history. You cannot create or edit a {mode}.
+        </p>
+        <p className="mt-6 text-xs text-[#67758c]">Available cash</p>
+        <p className="font-display text-[26px] leading-9">{money(data.portfolio.summary.availableCash)}</p>
+        <Link to="/funding" className="mt-6 inline-flex h-11 items-center text-sm font-medium text-[#2458dc]">View funding activity</Link>
+      </section>
     </Shell>
   )
 }

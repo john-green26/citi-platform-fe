@@ -27,6 +27,8 @@ export type Account = {
   accountType: string
   baseCurrency: string
   status: string
+  role: 'CLIENT' | 'ADMIN'
+  dateOfBirth: string
   summary: Summary
   titles: string[]
   countries: string[]
@@ -118,7 +120,7 @@ export type Notifications = {
 }
 
 export type Bootstrap = {
-  session: { signedIn: boolean; passwordUpdated: boolean }
+  session: { signedIn: boolean; passwordUpdated: boolean; role: 'CLIENT' | 'ADMIN' }
   account: Account
   banking: Banking
   portfolio: Portfolio
@@ -189,13 +191,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  register: (name: string, email: string, password: string) =>
-    request<{ signedIn: boolean }>('/auth/register', {
-      method: 'POST',
-      body: JSON.stringify({ name, email, password }),
-    }),
   login: (email: string, password: string) =>
-    request<{ signedIn: boolean }>('/auth/login', {
+    request<{ signedIn: boolean; role: 'CLIENT' | 'ADMIN' }>('/auth/login', {
       method: 'POST',
       body: JSON.stringify({ email, password }),
     }),

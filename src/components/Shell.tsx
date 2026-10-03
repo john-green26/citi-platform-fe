@@ -1,5 +1,4 @@
 import {
-  ArrowUpRight,
   Bell,
   Building2,
   ChevronRight,
@@ -7,7 +6,6 @@ import {
   LineChart,
   LogOut,
   Menu,
-  Plus,
   Search,
   Shield,
   UserRound,
@@ -23,13 +21,12 @@ const workspace = [
   { to: '/', label: 'Portfolio overview', icon: LayoutGrid, end: true },
   { to: '/investments/trading', label: 'Trading', icon: LineChart },
   { to: '/investments/bonds', label: 'Bonds', icon: Building2 },
+  { to: '/investments/stocks', label: 'Stocks', icon: LineChart },
   { to: '/investments/deposits', label: 'Deposit accounts', icon: Building2 },
 ]
 
 const manage = [
   { to: '/funding', label: 'Funding', icon: Wallet },
-  { to: '/add-funds', label: 'Add funds', icon: Plus },
-  { to: '/withdraw', label: 'Withdraw funds', icon: ArrowUpRight },
   { to: '/account', label: 'Account details', icon: UserRound },
   { to: '/security', label: 'Security', icon: Shield },
 ]

@@ -1,26 +1,23 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { Shell } from '@/components/Shell'
-import { Button } from '@/components/ui/button'
 import { SummaryStrip, Status } from '@/pages/OverviewPage'
+import { adminApi, type Bond, type Holding, type Stock } from '@/lib/admin'
 import { money } from '@/lib/format'
-import { ApiError, api } from '@/lib/api'
 import { useWealth } from '@/wealth'
 
 const filters = [
   { key: 'all', label: 'All accounts', to: '/investments' },
   { key: 'trading', label: 'Trading', to: '/investments/trading' },
   { key: 'bonds', label: 'Bonds', to: '/investments/bonds' },
+  { key: 'stocks', label: 'Stocks', to: '/investments/stocks' },
   { key: 'deposits', label: 'Term deposits', to: '/investments/deposits' },
 ]
 
 export function InvestmentsPage() {
   const { focus = 'all' } = useParams()
-  const { data, reload } = useWealth()
+  const { data } = useWealth()
   const [query, setQuery] = useState('')
-  const [moveAmount, setMoveAmount] = useState('')
-  const [moveError, setMoveError] = useState('')
-  const [moving, setMoving] = useState(false)
   if (!data) return null
   const featured = data.portfolio.investments.find((item) => item.key === focus) ?? null
   const rows = data.portfolio.investments.filter((item) => {
@@ -55,32 +52,11 @@ export function InvestmentsPage() {
             </div>
           </div>
           <p className="mt-4 text-xs text-[#67758c]">
-            {featured.currentValue === 0 ? 'No balance recorded on this account yet.' : 'This balance is the amount recorded on your account.'}
+            {featured.currentValue === 0 ? 'No balance recorded on this account yet.' : 'This balance is the amount recorded on your account. It is read-only.'}
           </p>
-          <form
-            className="mt-6 flex flex-wrap items-end gap-3"
-            onSubmit={(event) => {
-              event.preventDefault()
-              void move('in')
-            }}
-          >
-            <label className="flex min-w-[180px] flex-1 flex-col gap-2 text-sm font-medium">
-              Move cash (GBP)
-              <input
-                inputMode="decimal"
-                value={moveAmount}
-                onChange={(event) => setMoveAmount(event.target.value)}
-                placeholder="0.00"
-                className="h-12 rounded-lg border border-[#e3e8f0] px-3 font-normal outline-none focus:border-[#2458dc]"
-              />
-            </label>
-            <Button type="submit" disabled={moving}>Move in</Button>
-            <Button type="button" variant="outline" disabled={moving} onClick={() => void move('out')}>Move back to cash</Button>
-          </form>
-          <p className="mt-3 text-xs text-[#67758c]">Available cash {money(data.portfolio.summary.availableCash)}. These records are not live market prices.</p>
-          {moveError && <p className="mt-2 text-sm text-[#896b24]">{moveError}</p>}
         </section>
       )}
+      {(focus === 'bonds' || focus === 'stocks') && <MarketList kind={focus} />}
       <section className="mt-6 rounded-xl border border-[#e3e8f0] bg-white p-6">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
@@ -109,24 +85,46 @@ export function InvestmentsPage() {
       </section>
     </Shell>
   )
+}
 
-  async function move(direction: 'in' | 'out') {
-    if (!featured) return
-    const amount = Number(moveAmount.replace(/,/g, ''))
-    if (!Number.isFinite(amount) || amount <= 0) {
-      setMoveError('Enter an amount greater than zero.')
-      return
-    }
-    setMoving(true)
-    setMoveError('')
-    try {
-      await api.transfer(featured.key, amount, direction)
-      setMoveAmount('')
-      await reload()
-    } catch (cause) {
-      setMoveError(cause instanceof ApiError ? cause.message : 'Unable to move cash.')
-    } finally {
-      setMoving(false)
-    }
-  }
+function MarketList({ kind }: { kind: 'bonds' | 'stocks' }) {
+  const [items, setItems] = useState<Array<Bond | Stock>>([])
+  const [holdings, setHoldings] = useState<Holding[]>([])
+  const [error, setError] = useState('')
+  useEffect(() => {
+    let live = true
+    const load = kind === 'bonds' ? adminApi.bonds() : adminApi.stocks()
+    load
+      .then((result) => {
+        if (!live) return
+        setItems(result.items)
+        setHoldings(result.holdings)
+      })
+      .catch((cause: unknown) => {
+        if (live) setError(cause instanceof Error ? cause.message : 'Unable to load this list.')
+      })
+    return () => { live = false }
+  }, [kind])
+  return (
+    <section className="mt-6 rounded-xl border border-[#e3e8f0] bg-white p-6">
+      <h2 className="font-display text-xl">{kind === 'bonds' ? 'Available bonds' : 'Available stocks'}</h2>
+      <p className="text-xs text-[#67758c]">Read-only. Your account team records purchases.</p>
+      {error && <p className="mt-3 text-sm text-[#896b24]">{error}</p>}
+      {!error && items.length === 0 && <p className="mt-4 text-sm text-[#67758c]">No data to display</p>}
+      <ul className="mt-4 divide-y divide-[#e3e8f0] text-sm">
+        {items.map((item) => (
+          <li key={'bondId' in item ? item.bondId : item.stockId} className="flex justify-between gap-4 py-3">
+            <span>{'code' in item ? `${item.name} · ${item.code}` : `${item.companyName} · ${item.symbol}`}</span>
+            <span>{money('faceValue' in item ? item.faceValue : item.currentPrice)}</span>
+          </li>
+        ))}
+      </ul>
+      <h3 className="mt-6 font-display text-lg">Your holdings</h3>
+      {holdings.length === 0 ? <p className="mt-2 text-sm text-[#67758c]">No data to display</p> : (
+        <ul className="mt-2 space-y-2 text-sm">
+          {holdings.map((row) => <li key={row.holdingId}>{row.units} units · {money(row.amount)} · {row.status}</li>)}
+        </ul>
+      )}
+    </section>
+  )
 }

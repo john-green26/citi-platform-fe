@@ -1,14 +1,12 @@
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { AllocationDonut, PerformanceChart } from '@/components/Charts'
 import { Shell } from '@/components/Shell'
-import { Button } from '@/components/ui/button'
 import { money, moneyWhole } from '@/lib/format'
 import { useWealth } from '@/wealth'
 
 export function OverviewPage() {
   const { data, setOverlay } = useWealth()
-  const navigate = useNavigate()
   const [period, setPeriod] = useState<'1M' | '6M' | 'YTD'>('6M')
   const [activeSlice, setActiveSlice] = useState('')
   if (!data) return null
@@ -32,17 +30,7 @@ export function OverviewPage() {
     <Shell
       crumb={empty ? `Welcome, ${name}` : 'Portfolio overview'}
       title={empty ? `Welcome, ${name}` : 'Portfolio overview'}
-      subtitle={empty ? 'Your account is open. Add cash when you are ready to begin.' : `Welcome back, ${name}. Here is the balance recorded on your account.`}
-      actions={
-        empty ? (
-          <Button onClick={() => navigate('/add-funds')}>Add funds</Button>
-        ) : (
-          <div className="flex gap-3">
-            <Button variant="outline" onClick={() => navigate('/withdraw')}>Withdraw</Button>
-            <Button onClick={() => navigate('/add-funds')}>Add funds</Button>
-          </div>
-        )
-      }
+      subtitle={empty ? 'Your account is open. Balances appear when your account team records them.' : `Welcome back, ${name}. Here is the balance recorded on your account.`}
     >
       <SummaryStrip summary={summary} />
       <div className="mt-8 grid gap-6 md:grid-cols-2 xl:grid-cols-4">
@@ -58,8 +46,7 @@ export function OverviewPage() {
       {empty ? (
         <section className="mt-8 rounded-xl border border-[#e3e8f0] bg-white px-6 py-14 text-center">
           <h2 className="font-display text-[32px] leading-[45px]">Your next chapter starts here</h2>
-          <p className="mx-auto mt-3 max-w-xl text-sm text-[#67758c]">Add funds to your account to start building your portfolio.</p>
-          <Button className="mt-6" onClick={() => navigate('/add-funds')}>Make your first deposit</Button>
+          <p className="mx-auto mt-3 max-w-xl text-sm text-[#67758c]">Your balances are read-only. Deposits and investments appear when your account team records them.</p>
           <p className="mt-4 text-xs text-[#67758c]">Need a hand? Your account team can guide you.</p>
         </section>
       ) : (

@@ -69,6 +69,9 @@ export function AccountPage() {
             <Field label="Town"><Input value={draft.town} onChange={(event) => set('town', event.target.value)} /></Field>
             <Field label="Postcode"><Input value={draft.postcode} onChange={(event) => set('postcode', event.target.value)} /></Field>
           </div>
+          <Field label="Date of birth" className="mt-4">
+            <Input type="date" value={draft.dateOfBirth || ''} onChange={(event) => set('dateOfBirth', event.target.value)} />
+          </Field>
           <Field label="Country" className="mt-4">
             <button type="button" className="flex h-12 items-center justify-between rounded-lg border border-[#e3e8f0] px-3 text-left text-sm font-normal" onClick={() => setOverlay({ type: 'country' })}>
               {draft.country || 'Select country'}
@@ -163,8 +166,7 @@ export function BankingPage() {
         </form>
         <aside className="h-fit rounded-xl border border-[#e3e8f0] bg-white p-6">
           <h2 className="font-display text-xl">Your linked account</h2>
-          <p className="mt-2 text-sm text-[#67758c]">Review these details before requesting a withdrawal.</p>
-          <Link to="/withdraw" className="mt-4 inline-flex h-11 items-center rounded-lg border border-[#e3e8f0] px-4 text-sm">Withdraw funds</Link>
+          <p className="mt-2 text-sm text-[#67758c]">These details are for your records. Withdrawals are recorded by your account team.</p>
         </aside>
       </div>
     </Shell>
