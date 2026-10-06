@@ -2,11 +2,13 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { Link, useParams } from 'react-router-dom'
 import { PerformanceChart } from '@/components/Charts'
 import { AdminShell } from '@/components/AdminShell'
+import { FigmaIcon } from '@/components/FigmaIcon'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
-import { adminApi, type AdminInvestment, type AdminTransaction, type Bond, type ClientRow, type Summary } from '@/lib/admin'
+import { adminApi, type AdminTransaction, type Bond, type ClientRow, type Summary } from '@/lib/admin'
 import { ApiError } from '@/lib/api'
 import { money } from '@/lib/format'
+import { quantityLabel, transactionPath, transactionUpdateBody } from '@/lib/portal'
 
 type Confirm = { title: string; detail: string; run: () => Promise<void> }
 
@@ -66,30 +68,55 @@ const inputClass = 'h-11 rounded-lg border border-[#e3e8f0] px-3 font-normal out
 
 export function AdminHome() {
   const { data, error, loading } = useResource(adminApi.summary, 'summary')
-  const cards = data
-    ? [
-        ['Total clients', String(data.totalClients)],
-        ['Total assets', money(data.totalAssets)],
-        ['Total investments', String(data.totalInvestments)],
-        ['Total transactions', String(data.totalTransactions)],
-        ['Pending transactions', String(data.pendingTransactions)],
-        ['Active bonds', String(data.activeBonds)],
-        ['Active stocks', String(data.activeStocks)],
-      ]
-    : []
+  const today = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format()
+  const invested = data?.portfolioSummary.activelyInvested ?? 0
+  const cash = data?.portfolioSummary.availableCash ?? 0
+  const base = invested + cash || 1
   return (
-    <AdminShell title="Administration" subtitle="Figures are counted from the accounts stored in the database.">
+    <AdminShell crumb="Operations overview" title="Operations overview" subtitle={`${today} · Your workspace at a glance.`} actions={<Link to="/admin/reports" className="inline-flex h-11 items-center rounded-lg bg-[#2458dc] px-4 text-sm font-medium text-white">View reports</Link>}>
       <Panel loading={loading} error={error}>
         {data && (
           <>
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-              {cards.map(([label, value]) => (
-                <section key={label} className="rounded-xl border border-[#e3e8f0] bg-white p-5">
-                  <p className="text-xs text-[#67758c]">{label}</p>
-                  <p className="mt-2 font-display text-2xl">{value}</p>
+              {[
+                ['Assets under management', money(data.totalAssets), 'Across active client accounts'],
+                ['Active clients', String(data.totalClients), 'Accounts on the book'],
+                ['Pending approvals', String(data.pendingTransactions), 'Funding and allocations'],
+                ['KYC reviews', String(data.pendingActions.length), 'Ready for review'],
+              ].map(([label, value, note]) => (
+                <section key={label} className="rounded-xl border border-[#e3e8f0] bg-white p-6">
+                  <p className="text-sm font-medium">{label}</p>
+                  <p className="mt-3 text-[28px] leading-[39px] font-semibold">{value}</p>
+                  <p className="mt-2 text-xs text-[#67758c]">{note}</p>
                 </section>
               ))}
             </div>
+            <section className="mt-8 rounded-xl border border-[#e3e8f0] bg-white p-6">
+              <h2 className="font-display text-xl">Recorded balances</h2>
+              <p className="text-xs text-[#67758c]">Allocation across cash and invested balances</p>
+              <div className="mt-4 space-y-4">
+                <Bar label="Invested balances" value={invested} share={invested / base} />
+                <Bar label="Available cash" value={cash} share={cash / base} />
+              </div>
+            </section>
+            <section className="mt-6 overflow-x-auto rounded-xl border border-[#e3e8f0] bg-white p-6">
+              <h2 className="font-display text-xl">Your action queue</h2>
+              <div className="mt-4 min-w-[720px]">
+                <div className="grid grid-cols-5 bg-[#f5f7fb] text-[11px] font-medium text-[#67758c]">
+                  {['CLIENT', 'REQUEST', 'RECEIVED', 'STATUS', 'ACTION'].map((label) => <span key={label} className="px-3 py-2">{label === 'ACTION' ? '' : label}</span>)}
+                </div>
+                {data.pendingActions.length === 0 && <p className="px-3 py-6 text-sm text-[#67758c]">No data to display</p>}
+                {data.pendingActions.map((row) => (
+                  <div key={row.transactionId} className="grid grid-cols-5 items-center border-b border-[#e3e8f0] py-3 text-xs">
+                    <span className="px-3">{row.clientName}</span>
+                    <span className="px-3">{row.type} · {money(row.amount)}</span>
+                    <span className="px-3">{row.dateLabel}</span>
+                    <span className="px-3">{row.status}</span>
+                    <Link className="px-3 font-medium text-[#2458dc]" to={`/admin/clients/${row.clientId}`}>Review</Link>
+                  </div>
+                ))}
+              </div>
+            </section>
             <section className="mt-6 rounded-xl border border-[#e3e8f0] bg-white p-6">
               <h2 className="font-display text-xl">Financial activity</h2>
               <p className="text-xs text-[#67758c]">Net completed movement by day</p>
@@ -107,6 +134,20 @@ export function AdminHome() {
         )}
       </Panel>
     </AdminShell>
+  )
+}
+
+function Bar({ label, value, share }: { label: string; value: number; share: number }) {
+  return (
+    <div>
+      <div className="flex items-center justify-between text-sm">
+        <span>{label}</span>
+        <span className="text-[#67758c]">{money(value)} · {Math.round(share * 100)}%</span>
+      </div>
+      <div className="mt-2 h-2 rounded-full bg-[#edf3ff]">
+        <div className="h-2 rounded-full bg-[#2458dc]" style={{ width: `${Math.max(4, Math.round(share * 100))}%` }} />
+      </div>
+    </div>
   )
 }
 
@@ -162,8 +203,23 @@ export function AdminClients() {
   }
 
   return (
-    <AdminShell title="Clients" subtitle="Search the book and open a client account. The password is not shown again.">
-      <form className="grid gap-3 rounded-xl border border-[#e3e8f0] bg-white p-6 md:grid-cols-2" onSubmit={ask}>
+    <AdminShell crumb="Clients" title="Clients" subtitle="Manage client relationships, accounts and verification." actions={<a href="#create-client" className="inline-flex h-11 items-center rounded-lg bg-[#2458dc] px-4 text-sm font-medium text-white">Add client</a>}>
+      {data && (
+        <div className="mb-6 grid gap-4 sm:grid-cols-3">
+          {[
+            ['Total clients', String(data.total), 'Across all account states'],
+            ['Active', String(data.items.filter((row) => row.status === 'Active').length), 'Accounts in good standing'],
+            ['Other states', String(data.items.filter((row) => row.status !== 'Active').length), 'Verification or restricted accounts'],
+          ].map(([label, value, note]) => (
+            <section key={label} className="rounded-xl border border-[#e3e8f0] bg-white p-6">
+              <p className="text-sm font-medium">{label}</p>
+              <p className="mt-3 text-[28px] leading-[39px] font-semibold">{value}</p>
+              <p className="mt-2 text-xs text-[#67758c]">{note}</p>
+            </section>
+          ))}
+        </div>
+      )}
+      <form id="create-client" className="grid gap-3 rounded-xl border border-[#e3e8f0] bg-white p-6 md:grid-cols-2" onSubmit={ask}>
         <Field label="Full name"><input className={inputClass} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required /></Field>
         <Field label="Email"><input type="email" className={inputClass} value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} required /></Field>
         <Field label="Temporary password"><input type="password" className={inputClass} value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} required minLength={8} /></Field>
@@ -202,31 +258,90 @@ export function AdminClients() {
 
 export function AdminClient() {
   const { id = '' } = useParams()
-  const { data, error, loading } = useResource(() => adminApi.client(id), id)
+  const { data, error, loading, reload } = useResource(() => adminApi.client(id), id)
+  const [confirm, setConfirm] = useState<Confirm | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [statusError, setStatusError] = useState('')
+  const client = data?.client
+  const nextStatus = client?.status === 'Suspended' ? 'Active' : 'Suspended'
+
+  function askStatus() {
+    if (!client) return
+    setStatusError('')
+    setConfirm({
+      title: nextStatus === 'Suspended' ? `Suspend ${client.displayName}` : `Activate ${client.displayName}`,
+      detail: nextStatus === 'Suspended'
+        ? 'The client is signed out and cannot sign in until the account is active again.'
+        : 'The client can sign in again.',
+      run: async () => {
+        setBusy(true)
+        try {
+          await adminApi.setClientStatus(client.accountId, nextStatus)
+          setConfirm(null)
+          reload()
+        } catch (cause) {
+          setStatusError(cause instanceof ApiError ? cause.message : 'Unable to update the account status.')
+          setConfirm(null)
+        } finally {
+          setBusy(false)
+        }
+      },
+    })
+  }
+
   return (
-    <AdminShell title={data?.client.displayName || 'Client'} subtitle="Profile, balance, and holdings. Financial records are changed from Transactions.">
+    <AdminShell crumb="Clients / Client details" title={client?.displayName || 'Client'} subtitle={client ? `Client ID ${client.accountId} · ${client.status}` : 'Profile, balance, and holdings.'} actions={client ? (
+      <div className="flex flex-wrap gap-3">
+        <button type="button" className="inline-flex h-11 items-center rounded-lg border border-[#e3e8f0] bg-white px-4 text-sm font-medium text-[#2458dc] disabled:opacity-50" disabled={busy} onClick={askStatus}>{nextStatus === 'Suspended' ? 'Suspend account' : 'Activate account'}</button>
+        <Link to={`/admin/kyc/${client.accountId}`} className="inline-flex h-11 items-center rounded-lg border border-[#e3e8f0] bg-white px-4 text-sm font-medium text-[#2458dc]">Review KYC</Link>
+        <Link to={`/admin/funds/${encodeURIComponent(client.accountId)}`} className="inline-flex h-11 items-center rounded-lg bg-[#2458dc] px-4 text-sm font-medium text-white">View cash account</Link>
+      </div>
+    ) : undefined}>
+      {statusError && <p className="mb-4 text-sm text-[#896b24]" role="alert">{statusError}</p>}
       <Panel loading={loading} error={error}>
         {data && (
-          <div className="grid gap-6 xl:grid-cols-[320px_1fr]">
-            <section className="rounded-xl border border-[#e3e8f0] bg-white p-6 text-sm">
-              <p className="text-xs text-[#67758c]">Available cash</p>
-              <p className="mt-1 font-display text-3xl">{money(data.client.availableCash)}</p>
-              <dl className="mt-4 grid gap-2">
-                <Row label="Email" value={data.client.email} />
-                <Row label="Account" value={data.client.accountId} />
-                <Row label="Status" value={data.client.status} />
-                <Row label="Balance" value={money(data.client.summary.currentBalance)} />
-              </dl>
-            </section>
-            <div className="space-y-6">
+          <>
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              {[
+                ['Portfolio value', money(data.client.summary.currentBalance), 'Across this client account'],
+                ['Invested value', money(data.client.summary.activelyInvested), 'Recorded investment positions'],
+                ['Cash balance', money(data.client.availableCash), 'GBP cash account'],
+                ['KYC status', data.client.status, 'Recorded on the client'],
+              ].map(([label, value, note]) => (
+                <section key={label} className="rounded-xl border border-[#e3e8f0] bg-white p-6">
+                  <p className="text-sm font-medium">{label}</p>
+                  <p className="mt-3 text-[28px] leading-[39px] font-semibold">{value}</p>
+                  <p className="mt-2 text-xs text-[#67758c]">{note}</p>
+                </section>
+              ))}
+            </div>
+            <div className="mt-6 grid gap-6 xl:grid-cols-2">
+              <section className="rounded-xl border border-[#e3e8f0] bg-white p-6 text-sm">
+                <h2 className="font-display text-xl">Client information</h2>
+                <dl className="mt-4">
+                  <Row label="Email" value={data.client.email} />
+                  <Row label="Account" value={data.client.accountId} />
+                  <Row label="Account status" value={data.client.status} />
+                </dl>
+              </section>
+              <section className="rounded-xl border border-[#e3e8f0] bg-white p-6">
+                <h2 className="font-display text-xl">Investments</h2>
+                {data.investments.length === 0 ? <p className="mt-3 text-sm text-[#67758c]">No data to display</p> : (
+                  <ul className="mt-3 divide-y divide-[#e3e8f0] text-sm">
+                    {data.investments.map((row) => <li key={row.investmentId} className="flex justify-between gap-4 py-3"><span>{row.name}</span><span>{money(row.amount)} · {row.status}</span></li>)}
+                  </ul>
+                )}
+              </section>
+            </div>
+            <div className="mt-6 space-y-6">
               <Simple title="Transactions" rows={data.transactions.map((row) => `${row.dateLabel} · ${row.type} · ${money(row.amount, true)} · ${row.status}`)} />
-              <Simple title="Investments" rows={data.investments.map((row) => `${row.name} · ${money(row.amount)} · ${row.status}`)} />
               <Simple title="Bonds" rows={data.bonds.map((row) => `${row.bondId} · ${row.units} units · ${money(row.amount)}`)} />
               <Simple title="Stocks" rows={data.stocks.map((row) => `${row.stockId} · ${row.units} units · ${money(row.amount)}`)} />
             </div>
-          </div>
+          </>
         )}
       </Panel>
+      <ConfirmDialog confirm={confirm} busy={busy} onClose={() => setConfirm(null)} />
     </AdminShell>
   )
 }
@@ -239,7 +354,7 @@ function Simple({ title, rows }: { title: string; rows: string[] }) {
   return (
     <section className="rounded-xl border border-[#e3e8f0] bg-white p-6">
       <h2 className="font-display text-xl">{title}</h2>
-      {rows.length === 0 ? <p className="mt-3 text-sm text-[#67758c]">No data to display</p> : <ul className="mt-3 space-y-2 text-sm">{rows.map((row) => <li key={row}>{row}</li>)}</ul>}
+      {rows.length === 0 ? <p className="mt-3 text-sm text-[#67758c]">No data to display</p> : <ul className="mt-3 space-y-2 text-sm">{rows.map((row, index) => <li key={`${row}-${index}`}>{row}</li>)}</ul>}
     </section>
   )
 }
@@ -250,17 +365,32 @@ export function AdminTransactions() {
   const [status, setStatus] = useState('')
   const { data, error, loading, reload } = useResource(() => adminApi.transactions(status ? `&status=${status}` : ''), status || 'all')
   const clients = useResource(() => adminApi.clients(), 'clients')
-  const [form, setForm] = useState({ clientId: '', type: 'DEPOSIT', amount: '', description: '', status: 'COMPLETED', direction: 'credit' })
+  const stocks = useResource(() => adminApi.stocks(), 'txn-stocks')
+  const bonds = useResource(() => adminApi.bonds(), 'txn-bonds')
+  const [form, setForm] = useState({ clientId: '', type: 'DEPOSIT', amount: '', description: '', status: 'COMPLETED', direction: 'credit', stockId: '', bondId: '', units: '' })
   const [formError, setFormError] = useState('')
+  const [statusError, setStatusError] = useState('')
   const [confirm, setConfirm] = useState<Confirm | null>(null)
   const [busy, setBusy] = useState(false)
   const selected = clients.data?.items.find((row) => row.accountId === form.clientId)
+  const stockMove = form.type === 'INVESTMENT_PURCHASE' || form.type === 'INVESTMENT_SALE'
+  const bondMove = form.type === 'BOND_PURCHASE' || form.type === 'BOND_MATURITY'
+  const selectedStock = stocks.data?.items.find((row) => row.stockId === form.stockId)
 
   function ask(event: FormEvent) {
     event.preventDefault()
     const amount = Number(form.amount)
+    const units = Number(form.units)
     if (!selected || !(amount > 0)) {
       setFormError('Choose a client and enter an amount greater than zero.')
+      return
+    }
+    if (stockMove && (!form.stockId || !(units > 0))) {
+      setFormError('Choose a stock and enter the number of units.')
+      return
+    }
+    if (bondMove && (!form.bondId || !(units > 0))) {
+      setFormError('Choose a bond and enter the number of units.')
       return
     }
     setFormError('')
@@ -278,8 +408,11 @@ export function AdminTransactions() {
             status: form.status,
             description: form.description,
             direction: form.type === 'ADJUSTMENT' ? form.direction : undefined,
+            stockId: stockMove ? form.stockId : undefined,
+            bondId: bondMove ? form.bondId : undefined,
+            units: stockMove || bondMove ? units : undefined,
           })
-          setForm({ ...form, amount: '', description: '' })
+          setForm({ ...form, amount: '', description: '', units: '' })
           setConfirm(null)
           reload()
         } catch (cause) {
@@ -320,11 +453,34 @@ export function AdminTransactions() {
             </select>
           </Field>
         )}
-        <Field label="Description"><input className={inputClass} value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} /></Field>
-        {formError && <p className="text-sm text-[#896b24] md:col-span-2">{formError}</p>}
-        <Button className="md:w-fit">Record transaction</Button>
+        <Field label="Description"><input className={inputClass} maxLength={500} value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} /></Field>
+        {stockMove && (
+          <>
+            <Field label="Stock">
+              <select className={inputClass} value={form.stockId} onChange={(event) => setForm({ ...form, stockId: event.target.value })} required>
+                <option value="">Select a stock</option>
+                {stocks.data?.items.map((row) => <option key={row.stockId} value={row.stockId}>{row.symbol} · {row.companyName} · {quantityLabel(row.availableQuantity)}</option>)}
+              </select>
+            </Field>
+            <Field label="Units"><input className={inputClass} inputMode="decimal" value={form.units} onChange={(event) => setForm({ ...form, units: event.target.value })} required /></Field>
+            {selectedStock && <p className="text-sm text-[#67758c] md:col-span-2">{quantityLabel(selectedStock.availableQuantity)}</p>}
+          </>
+        )}
+        {bondMove && (
+          <>
+            <Field label="Bond">
+              <select className={inputClass} value={form.bondId} onChange={(event) => setForm({ ...form, bondId: event.target.value })} required>
+                <option value="">Select a bond</option>
+                {bonds.data?.items.map((row) => <option key={row.bondId} value={row.bondId}>{row.code} · {row.name}</option>)}
+              </select>
+            </Field>
+            <Field label="Units"><input className={inputClass} inputMode="decimal" value={form.units} onChange={(event) => setForm({ ...form, units: event.target.value })} required /></Field>
+          </>
+        )}
+        {formError && <p className="text-sm text-[#896b24] md:col-span-2" role="alert">{formError}</p>}
+        <Button className="md:w-fit" disabled={busy || Boolean(confirm)}>Record transaction</Button>
       </form>
-      <div className="mt-6 flex gap-2">
+      <div className="mt-6 flex flex-wrap gap-2">
         {['', 'PENDING', 'COMPLETED', 'FAILED', 'REVERSED'].map((item) => (
           <button key={item || 'all'} type="button" className={`rounded-lg px-3 py-2 text-sm ${status === item ? 'bg-[#edf3ff] text-[#2458dc]' : 'bg-white text-[#67758c]'}`} onClick={() => setStatus(item)}>{item || 'All'}</button>
         ))}
@@ -335,12 +491,19 @@ export function AdminTransactions() {
           detail: `${row.clientName} · ${money(Math.abs(row.amount))} · ${row.status} to ${next}`,
           run: async () => {
             setBusy(true)
+            setStatusError('')
             try {
-              await adminApi.updateTransaction(row.reference, { status: next })
+              const decision = transactionUpdateBody(next, row.clientId)
+              if (!decision.ok) {
+                setStatusError(decision.reason)
+                setConfirm(null)
+                return
+              }
+              await adminApi.updateTransaction(row.reference, decision.body)
               setConfirm(null)
               reload()
             } catch (cause) {
-              setFormError(cause instanceof ApiError ? cause.message : 'Unable to update the status.')
+              setStatusError(cause instanceof ApiError ? cause.message : 'Unable to update the status.')
               setConfirm(null)
             } finally {
               setBusy(false)
@@ -348,6 +511,7 @@ export function AdminTransactions() {
           },
         })
       }} />
+      {statusError && <p className="mt-3 text-sm text-[#896b24]" role="alert">{statusError}</p>}
       <ConfirmDialog confirm={confirm} busy={busy} onClose={() => setConfirm(null)} />
     </AdminShell>
   )
@@ -361,8 +525,8 @@ function TxnTable({ rows, loading, error, onStatus }: { rows: AdminTransaction[]
           <thead className="bg-[#f5f7fb] text-[11px] text-[#67758c]"><tr><th className="px-4 py-3 font-medium">RECORD</th><th className="px-4 py-3 font-medium">CLIENT</th><th className="px-4 py-3 font-medium">AMOUNT</th><th className="px-4 py-3 font-medium">STATUS</th></tr></thead>
           <tbody>
             {rows.map((row) => (
-              <tr key={row.reference} className="border-t border-[#e3e8f0]">
-                <td className="px-4 py-3">{row.type}<p className="text-xs text-[#67758c]">{row.reference} · {row.dateLabel}</p></td>
+              <tr key={`${row.transactionId}-${row.clientId}`} className="border-t border-[#e3e8f0]">
+                <td className="px-4 py-3">{row.type}<p className="text-xs text-[#67758c]">{row.reference} · {row.dateLabel}</p><Link to={transactionPath(row.reference, row.clientId)} className="text-xs font-medium text-[#2458dc]">Review</Link></td>
                 <td className="px-4 py-3">{row.clientName}</td>
                 <td className="px-4 py-3">{money(row.amount, true)}</td>
                 <td className="px-4 py-3">
@@ -380,105 +544,47 @@ function TxnTable({ rows, loading, error, onStatus }: { rows: AdminTransaction[]
 }
 
 export function AdminInvestments() {
-  const { data, error, loading, reload } = useResource(() => adminApi.investments(), 'investments')
+  const { data, error, loading } = useResource(() => adminApi.investments(), 'investments')
   const clients = useResource(() => adminApi.clients(), 'clients')
-  const [form, setForm] = useState({ clientId: '', name: '', type: 'Equity', amount: '' })
-  const [formError, setFormError] = useState('')
-  const [confirm, setConfirm] = useState<Confirm | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [edit, setEdit] = useState<AdminInvestment | null>(null)
-
-  function ask(event: FormEvent) {
-    event.preventDefault()
-    const client = clients.data?.items.find((row) => row.accountId === form.clientId)
-    const amount = Number(form.amount)
-    if (!client || !form.name.trim()) return
-    setConfirm({
-      title: `Create investment for ${client.displayName}`,
-      detail: `${form.name.trim()} · ${money(amount || 0)}`,
-      run: async () => {
-        setBusy(true)
-        try {
-          await adminApi.createInvestment({ clientId: form.clientId, name: form.name.trim(), type: form.type, amount: amount || 0, currency: 'GBP', status: 'Active' })
-          setForm({ ...form, name: '', amount: '' })
-          setConfirm(null)
-          reload()
-        } catch (cause) {
-          setFormError(cause instanceof ApiError ? cause.message : 'Unable to create the investment.')
-          setConfirm(null)
-        } finally {
-          setBusy(false)
-        }
-      },
-    })
-  }
-
+  const rows = data?.items ?? []
+  const names = new Map(clients.data?.items.map((row) => [row.accountId, row.displayName]) ?? [])
+  const invested = rows.reduce((sum, row) => sum + row.amount, 0)
+  const active = rows.filter((row) => /active/i.test(row.status)).length
+  const pending = rows.filter((row) => /pending/i.test(row.status)).length
   return (
-    <AdminShell title="Investments" subtitle="Positions recorded for a client. Cash moves only when you record a purchase or sale.">
-      <form className="grid gap-3 rounded-xl border border-[#e3e8f0] bg-white p-6 md:grid-cols-4" onSubmit={ask}>
-        <Field label="Client">
-          <select className={inputClass} value={form.clientId} onChange={(event) => setForm({ ...form, clientId: event.target.value })} required>
-            <option value="">Select</option>
-            {clients.data?.items.map((row) => <option key={row.accountId} value={row.accountId}>{row.displayName}</option>)}
-          </select>
-        </Field>
-        <Field label="Name"><input className={inputClass} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required /></Field>
-        <Field label="Type"><input className={inputClass} value={form.type} onChange={(event) => setForm({ ...form, type: event.target.value })} required /></Field>
-        <Field label="Amount (GBP)"><input className={inputClass} inputMode="decimal" value={form.amount} onChange={(event) => setForm({ ...form, amount: event.target.value })} /></Field>
-        {formError && <p className="text-sm text-[#896b24] md:col-span-4">{formError}</p>}
-        <Button className="md:w-fit">Add investment</Button>
-      </form>
-      <section className="mt-6 overflow-x-auto rounded-xl border border-[#e3e8f0] bg-white">
-        <Panel loading={loading} error={error} empty={!data?.items.length}>
-          <table className="w-full min-w-[760px] text-left text-sm">
-            <thead className="bg-[#f5f7fb] text-[11px] text-[#67758c]"><tr><th className="px-4 py-3 font-medium">INVESTMENT</th><th className="px-4 py-3 font-medium">CLIENT</th><th className="px-4 py-3 font-medium">AMOUNT</th><th className="px-4 py-3 font-medium">STATUS</th></tr></thead>
+    <AdminShell crumb="Investments" title="Investments" subtitle="Monitor client holdings and manage investment allocations." actions={<Link to="/admin/investments/allocate" className="inline-flex h-11 items-center rounded-lg bg-[#2458dc] px-4 text-sm font-medium text-white">Allocate investment</Link>}>
+      <div className="grid gap-6 lg:grid-cols-3">
+        <MetricCard label="Invested capital" value={money(invested)} caption="Across the current list" />
+        <MetricCard label="Active investments" value={String(active)} caption="All client accounts" />
+        <MetricCard label="Pending allocations" value={String(pending)} caption="Awaiting approval" />
+      </div>
+      <section className="mt-6 overflow-x-auto rounded-xl border border-[#e3e8f0] bg-white p-6">
+        <h2 className="font-display text-xl">Investment register</h2>
+        <Panel loading={loading} error={error} empty={rows.length === 0}>
+          <table className="mt-5 w-full min-w-[860px] text-left text-sm">
+            <thead className="bg-[#f5f7fb] text-[11px] font-medium text-[#67758c]"><tr><th className="px-3 py-3">INVESTMENT</th><th className="px-3 py-3">CLIENT</th><th className="px-3 py-3">ASSET</th><th className="px-3 py-3">CURRENT VALUE</th><th className="px-3 py-3">STATUS</th><th className="px-3 py-3" /></tr></thead>
             <tbody>
-              {data?.items.map((row) => (
-                <tr key={row.investmentId} className="border-t border-[#e3e8f0]">
-                  <td className="px-4 py-3">{row.name}<p className="text-xs text-[#67758c]">{row.type}</p></td>
-                  <td className="px-4 py-3">{row.clientId}</td>
-                  <td className="px-4 py-3">{money(row.amount)}</td>
-                  <td className="px-4 py-3"><button type="button" className="text-[#2458dc]" onClick={() => setEdit(row)}>{row.status}</button></td>
+              {rows.map((row) => (
+                <tr key={row.investmentId} className="border-b border-[#e3e8f0]">
+                  <td className="px-3 py-3">{row.investmentId}</td>
+                  <td className="px-3 py-3">{names.get(row.clientId) ?? row.clientId}</td>
+                  <td className="px-3 py-3">{row.name}</td>
+                  <td className="px-3 py-3">{money(row.amount)}</td>
+                  <td className={`px-3 py-3 ${/active/i.test(row.status) ? 'text-[#16816b]' : 'text-[#896b24]'}`}>{row.status}</td>
+                  <td className="px-3 py-3"><Link to={`/admin/investments/${encodeURIComponent(row.investmentId)}`} className="font-medium text-[#2458dc]">View</Link></td>
                 </tr>
               ))}
             </tbody>
           </table>
         </Panel>
       </section>
-      <Dialog open={Boolean(edit)} onOpenChange={(open) => !open && setEdit(null)}>
-        <DialogContent>
-          <DialogTitle>Update {edit?.name}</DialogTitle>
-          <DialogDescription>Client {edit?.clientId}. Amount {edit ? money(edit.amount) : ''}.</DialogDescription>
-          <form className="mt-4 grid gap-3" onSubmit={(event) => {
-            event.preventDefault()
-            if (!edit) return
-            const status = new FormData(event.currentTarget).get('status')
-            setConfirm({
-              title: `Update ${edit.name}`,
-              detail: `Client ${edit.clientId} · ${money(edit.amount)} · ${String(status)}`,
-              run: async () => {
-                setBusy(true)
-                try {
-                  await adminApi.updateInvestment(edit.investmentId, { status: String(status) })
-                  setEdit(null)
-                  setConfirm(null)
-                  reload()
-                } finally {
-                  setBusy(false)
-                }
-              },
-            })
-          }}>
-            <Field label="Status">
-              <select name="status" className={inputClass} defaultValue={edit?.status}>
-                {['Active', 'Pending', 'Closed', 'Matured'].map((item) => <option key={item}>{item}</option>)}
-              </select>
-            </Field>
-            <Button>Save status</Button>
-          </form>
-        </DialogContent>
-      </Dialog>
-      <ConfirmDialog confirm={confirm} busy={busy} onClose={() => setConfirm(null)} />
+      <section className="mt-6 flex flex-wrap items-center justify-between gap-6 rounded-xl bg-[#edf3ff] p-6">
+        <div className="max-w-3xl">
+          <h2 className="text-base leading-[22px] font-semibold text-[#101b3e]">Allocation workflow</h2>
+          <p className="mt-2 text-sm leading-5 text-[#67758c]">Choose a client and asset, review available cash, then submit an allocation for approval.</p>
+        </div>
+        <Link to="/admin/investments/allocate" className="inline-flex h-11 items-center rounded-lg border border-[#e3e8f0] bg-white px-4 text-sm font-medium text-[#2458dc]">New allocation</Link>
+      </section>
     </AdminShell>
   )
 }
@@ -498,7 +604,7 @@ function Catalog({ kind }: { kind: 'bond' | 'stock' }) {
   const { error, loading, reload } = active
   const rows = kind === 'bond'
     ? (bonds.data?.items ?? []).map((row) => ({ id: row.bondId, title: row.name, code: row.code, detail: money(row.faceValue), status: row.status }))
-    : (stocks.data?.items ?? []).map((row) => ({ id: row.stockId, title: row.companyName, code: row.symbol, detail: money(row.currentPrice), status: row.status }))
+    : (stocks.data?.items ?? []).map((row) => ({ id: row.stockId, title: row.companyName, code: row.symbol, detail: `${money(row.currentPrice)} · ${quantityLabel(row.availableQuantity)}`, status: row.status }))
   const [formError, setFormError] = useState('')
   const [confirm, setConfirm] = useState<Confirm | null>(null)
   const [busy, setBusy] = useState(false)
@@ -511,6 +617,12 @@ function Catalog({ kind }: { kind: 'bond' | 'stock' }) {
         const formElement = event.currentTarget
         const form = new FormData(formElement)
         const name = String(form.get('name') || '')
+        const amount = kind === 'bond' ? Number(form.get('face')) : Number(form.get('price'))
+        if (!name.trim() || !(amount > 0)) {
+          setFormError(kind === 'bond' ? 'Enter a name and a face value greater than zero.' : 'Enter a company and a price greater than zero.')
+          return
+        }
+        setFormError('')
         setConfirm({
           title: `Create ${kind} ${name}`,
           detail: kind === 'bond' ? `${name} · face ${money(Number(form.get('face')))}` : `${name} · ${money(Number(form.get('price')))}`,
@@ -571,10 +683,11 @@ function Catalog({ kind }: { kind: 'bond' | 'stock' }) {
             <Field label="Sector"><input name="sector" className={inputClass} /></Field>
             <Field label="Price (GBP)"><input name="price" className={inputClass} inputMode="decimal" required /></Field>
             <Field label="Quantity available"><input name="quantity" className={inputClass} inputMode="decimal" defaultValue="0" /></Field>
+            <p className="text-xs text-[#67758c] md:col-span-2">Purchases are refused when quantity available is zero.</p>
           </>
         )}
-        {formError && <p className="text-sm text-[#896b24] md:col-span-2">{formError}</p>}
-        <Button className="md:w-fit">Save {kind}</Button>
+        {formError && <p className="text-sm text-[#896b24] md:col-span-2" role="alert">{formError}</p>}
+        <Button className="md:w-fit" disabled={busy || Boolean(confirm)}>Save {kind}</Button>
       </form>
       <section className="mt-6 overflow-x-auto rounded-xl border border-[#e3e8f0] bg-white">
         <Panel loading={loading} error={error} empty={rows.length === 0}>
@@ -621,64 +734,172 @@ function Catalog({ kind }: { kind: 'bond' | 'stock' }) {
   )
 }
 
+const reportKinds = [
+  ['Portfolio performance', 'AUM, valuation and growth'],
+  ['Client funding', 'Deposits and withdrawals'],
+  ['KYC operations', 'Queue, outcomes and ageing'],
+  ['Investment allocation', 'Client and asset exposure'],
+] as const
+
 export function AdminReports() {
   const { data, error, loading } = useResource(adminApi.reports, 'reports')
-  const audits = useResource(adminApi.audits, 'audits')
+  const [picked, setPicked] = useState('')
+  const now = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric' }).format(new Date())
+  const start = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(new Date().getFullYear(), new Date().getMonth(), 1))
+  const end = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date())
+  const funding = (data?.byType ?? []).filter((row) => /deposit|withdraw/i.test(row.type))
+  const net = funding.reduce((sum, row) => sum + (/withdraw/i.test(row.type) ? -Math.abs(row.amount) : Math.abs(row.amount)), 0)
   return (
-    <AdminShell title="Reports" subtitle="Totals and the audit trail. Nothing here is typed in by hand.">
+    <AdminShell crumb="Reports" title="Reports" subtitle="Build operational and portfolio reports for your team." actions={<button type="button" className="inline-flex h-11 items-center rounded-lg bg-[#2458dc] px-4 text-sm font-medium text-white" onClick={() => setPicked(reportKinds[0][0])}>Generate report</button>}>
       <Panel loading={loading} error={error}>
         {data && (
           <>
-            <div className="grid gap-4 sm:grid-cols-3">
-              <Stat label="Assets" value={money(data.totalAssets)} />
-              <Stat label="Cash" value={money(data.portfolioSummary.availableCash)} />
-              <Stat label="Invested" value={money(data.portfolioSummary.activelyInvested)} />
+            <div className="grid gap-6 lg:grid-cols-3">
+              <MetricCard label="Reporting period" value={now.split(' ')[0]} caption={`${start} – ${end}`} />
+              <MetricCard label="AUM at period end" value={money(data.portfolioSummary.currentBalance)} caption="GBP equivalent" />
+              <MetricCard label="Net funding" value={money(net, true)} caption="Deposits less withdrawals" />
             </div>
-            <section className="mt-6 rounded-xl border border-[#e3e8f0] bg-white p-6">
-              <h2 className="font-display text-xl">By transaction type</h2>
-              {(data.byType ?? []).length === 0 ? <p className="mt-3 text-sm text-[#67758c]">No data to display</p> : (
-                <ul className="mt-3 space-y-2 text-sm">{data.byType?.map((row) => <li key={row.type}>{row.type} · {row.count} · {money(row.amount, true)}</li>)}</ul>
-              )}
+            <section className="mt-6 overflow-x-auto rounded-xl border border-[#e3e8f0] bg-white p-6">
+              <h2 className="font-display text-xl">Available reports</h2>
+              <table className="mt-5 w-full min-w-[720px] text-left text-sm">
+                <thead className="bg-[#f5f7fb] text-[11px] font-medium text-[#67758c]"><tr><th className="px-3 py-3">REPORT</th><th className="px-3 py-3">INCLUDES</th><th className="px-3 py-3">PERIOD</th><th className="px-3 py-3">FORMAT</th><th className="px-3 py-3" /></tr></thead>
+                <tbody>
+                  {reportKinds.map(([title, includes]) => (
+                    <tr key={title} className="border-b border-[#e3e8f0]">
+                      <td className="px-3 py-3">{title}</td>
+                      <td className="px-3 py-3">{includes}</td>
+                      <td className="px-3 py-3">{now}</td>
+                      <td className="px-3 py-3">On screen</td>
+                      <td className="px-3 py-3"><button type="button" className="font-medium text-[#2458dc]" onClick={() => setPicked(title)}>Generate</button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
+            <Dialog open={Boolean(picked)} onOpenChange={(open) => !open && setPicked('')}>
+              <DialogContent>
+                <DialogTitle>{picked || 'Generate report'}</DialogTitle>
+                <DialogDescription>This desk does not write a PDF or CSV. The figures below are live for {now}.</DialogDescription>
+                <div className="mt-5 grid gap-3 text-sm">
+                  <p>Period {start} – {end}</p>
+                  <p>Format On screen</p>
+                  {data && (
+                    <ul className="space-y-2 text-[#67758c]">
+                      <li>Portfolio value {money(data.portfolioSummary.currentBalance)}</li>
+                      <li>Cash {money(data.portfolioSummary.availableCash)}</li>
+                      <li>Invested {money(data.portfolioSummary.activelyInvested)}</li>
+                    </ul>
+                  )}
+                </div>
+                <button type="button" className="mt-6 h-11 w-full rounded-lg bg-[#2458dc] text-sm font-medium text-white" onClick={() => setPicked('')}>Close</button>
+              </DialogContent>
+            </Dialog>
+            {picked && (
+              <section className="mt-6 rounded-xl border border-[#e3e8f0] bg-white p-6">
+                <h2 className="font-display text-xl">{picked}</h2>
+                <p className="mt-2 text-sm text-[#67758c]">This desk does not write a PDF or CSV. These are the live figures for {now}.</p>
+                <ul className="mt-4 space-y-2 text-sm">
+                  <li>Portfolio value {money(data.portfolioSummary.currentBalance)}</li>
+                  <li>Cash {money(data.portfolioSummary.availableCash)}</li>
+                  <li>Invested {money(data.portfolioSummary.activelyInvested)}</li>
+                  {(data.byType ?? []).map((row) => <li key={row.type}>{row.type} · {row.count} · {money(row.amount, true)}</li>)}
+                </ul>
+              </section>
+            )}
+            <section className="mt-6 rounded-xl bg-[#edf3ff] p-6">
+              <h2 className="text-base font-semibold text-[#101b3e]">Recent export</h2>
+              <p className="mt-2 text-sm text-[#67758c]">No export has been created from this desk.</p>
             </section>
           </>
         )}
       </Panel>
-      <section className="mt-6 rounded-xl border border-[#e3e8f0] bg-white p-6">
-        <h2 className="font-display text-xl">Audit log</h2>
-        <Panel loading={audits.loading} error={audits.error} empty={!audits.data?.items.length}>
-          <ul className="mt-3 divide-y divide-[#e3e8f0] text-sm">
-            {audits.data?.items.map((row) => (
-              <li key={row.id} className="py-3">
-                <p>{row.description}</p>
-                <p className="text-xs text-[#67758c]">{row.action} · {row.entityType} {row.entityId} · {new Date(row.timestamp).toLocaleString('en-GB')} · {row.actorId}</p>
-              </li>
-            ))}
-          </ul>
-        </Panel>
-      </section>
     </AdminShell>
   )
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
-  return <section className="rounded-xl border border-[#e3e8f0] bg-white p-5"><p className="text-xs text-[#67758c]">{label}</p><p className="mt-2 font-display text-2xl">{value}</p></section>
+function MetricCard({ label, value, caption }: { label: string; value: string; caption: string }) {
+  return (
+    <section className="flex min-h-[126px] flex-col gap-[7px] rounded-xl border border-[#e3e8f0] bg-white p-5">
+      <div className="flex items-center gap-2">
+        <p className="text-xs leading-[17px] text-[#67758c]">{label}</p>
+        <span className="ml-auto"><FigmaIcon name="wallet" /></span>
+      </div>
+      <p className="text-[28px] leading-[39px] font-semibold text-[#1b2846]">{value}</p>
+      <p className="text-xs leading-[17px] text-[#67758c]">{caption}</p>
+    </section>
+  )
+}
+
+type AdminPrefs = { funding: boolean; kyc: boolean; reports: boolean; mfa: boolean; devices: boolean }
+
+function loadAdminPrefs(): AdminPrefs {
+  const defaults = { funding: true, kyc: true, reports: true, mfa: false, devices: true }
+  try {
+    const raw = localStorage.getItem('citi-admin-settings')
+    return raw ? { ...defaults, ...JSON.parse(raw) as Partial<AdminPrefs> } : defaults
+  } catch {
+    return defaults
+  }
 }
 
 export function AdminSettings() {
   const { data, error, loading } = useResource(adminApi.settings, 'settings')
+  const [prefs, setPrefs] = useState<AdminPrefs>(loadAdminPrefs)
+  const [note, setNote] = useState('')
+  function toggle(key: keyof AdminPrefs) {
+    setPrefs((current) => ({ ...current, [key]: !current[key] }))
+  }
   return (
-    <AdminShell title="Settings" subtitle="This sign-in. Passwords are not shown.">
+    <AdminShell crumb="Settings" title="Settings" subtitle="Workspace preferences, operational defaults and notifications." actions={<button type="button" className="inline-flex h-11 items-center rounded-lg bg-[#2458dc] px-4 text-sm font-medium text-white" onClick={() => { localStorage.setItem('citi-admin-settings', JSON.stringify(prefs)); setNote('Saved on this browser. The API does not store workspace preferences.') }}>Save settings</button>}>
       <Panel loading={loading} error={error}>
         {data && (
-          <section className="max-w-lg rounded-xl border border-[#e3e8f0] bg-white p-6 text-sm">
-            <Row label="Name" value={data.displayName} />
-            <div className="mt-2"><Row label="Email" value={data.email} /></div>
-            <div className="mt-2"><Row label="Role" value={data.role} /></div>
-            <div className="mt-2"><Row label="Account" value={data.accountId} /></div>
-          </section>
+          <div className="grid gap-6">
+            {note && <p className="text-sm text-[#67758c]">{note}</p>}
+            <section className="rounded-xl border border-[#e3e8f0] bg-white p-6">
+              <h2 className="font-display text-xl">Organisation</h2>
+              <div className="mt-5 grid gap-6 md:grid-cols-2">
+                <Row label="Workspace" value="Citi Prime Brokerage" />
+                <Row label="Default currency" value="GBP" />
+                <Row label="Timezone" value="Europe / London" />
+                <Row label="Report date format" value="DD MMM YYYY" />
+                <Row label="Current role" value={data.role === 'ADMIN' ? 'Administrator' : data.role} />
+                <Row label="Approval workflow" value="Recorded by an administrator" />
+              </div>
+            </section>
+            <section className="rounded-xl border border-[#e3e8f0] bg-white p-6">
+              <h2 className="font-display text-xl">Operations alerts</h2>
+              <Pref label="Funding approvals" body="Notify me about pending deposits and withdrawals." on={prefs.funding} onClick={() => toggle('funding')} />
+              <Pref label="KYC reviews" body="Notify me when verification is ready for review." on={prefs.kyc} onClick={() => toggle('kyc')} />
+              <Pref label="Report delivery" body="Notify me when report generation is complete." on={prefs.reports} onClick={() => toggle('reports')} />
+            </section>
+            <section className="rounded-xl border border-[#e3e8f0] bg-white p-6">
+              <h2 className="font-display text-xl">Access preferences</h2>
+              <Pref label="Require MFA for staff" body="Verification codes are not issued by this portal." on={prefs.mfa} onClick={() => toggle('mfa')} />
+              <Pref label="New-device alerts" body="Notify staff when a new device signs in." on={prefs.devices} onClick={() => toggle('devices')} />
+            </section>
+            <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl bg-[#edf3ff] p-6">
+              <div>
+                <h2 className="text-base font-semibold text-[#101b3e]">Access administration</h2>
+                <p className="mt-2 text-sm text-[#67758c]">Manage staff roles and review workspace activity.</p>
+              </div>
+              <Link to="/admin/roles" className="text-sm font-medium text-[#2458dc]">Roles & permissions</Link>
+            </section>
+          </div>
         )}
       </Panel>
     </AdminShell>
+  )
+}
+
+function Pref({ label, body, on, onClick }: { label: string; body: string; on: boolean; onClick: () => void }) {
+  return (
+    <div className="mt-4 flex items-center justify-between gap-4 border-b border-[#e3e8f0] py-3">
+      <div>
+        <p className="text-sm font-medium text-[#1b2846]">{label}</p>
+        <p className="mt-1 text-sm text-[#67758c]">{body}</p>
+      </div>
+      <button type="button" aria-pressed={on} onClick={onClick}><FigmaIcon name={on ? 'toggleOn' : 'toggleOff'} /></button>
+    </div>
   )
 }
 

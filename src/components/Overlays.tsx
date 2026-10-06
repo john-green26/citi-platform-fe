@@ -1,25 +1,38 @@
+import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { FigmaIcon } from '@/components/FigmaIcon'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Logo } from '@/components/Logo'
 import { money } from '@/lib/format'
+import { internalPath, membershipLabel, positiveAmounts } from '@/lib/portal'
 import { useWealth } from '@/wealth'
 
 const quickLinks = [
-  ['Portfolio overview', '/'],
-  ['Trading account', '/investments/trading'],
-  ['Bond investments', '/investments/bonds'],
-  ['Stocks', '/investments/stocks'],
-  ['Deposit accounts', '/investments/deposits'],
-  ['Funding activity', '/funding'],
+  ['Dashboard', '/'],
+  ['Portfolio', '/portfolio'],
+  ['Assets', '/assets'],
+  ['Investments', '/investments'],
+  ['Funds', '/funds'],
+  ['Transactions', '/transactions'],
   ['Documents', '/documents'],
-  ['Banking details', '/banking'],
+  ['Settings', '/settings'],
 ] as const
 
 export function Overlays() {
   const navigate = useNavigate()
   const wealth = useWealth()
   const { overlay, setOverlay, close, data, document } = wealth
+  const [logoutError, setLogoutError] = useState('')
+  async function signOut(to: string) {
+    setLogoutError('')
+    const signedOut = await wealth.logout()
+    if (!signedOut) {
+      setLogoutError('Unable to sign out. You are still signed in.')
+      return
+    }
+    navigate(to)
+  }
   const open = overlay.type !== 'none' && overlay.type !== 'mobile-nav'
   if (!data) return null
 
@@ -46,7 +59,7 @@ export function Overlays() {
               <p className="mt-4 text-xs text-[#67758c]">{data.notifications.unread > 0 ? `${data.notifications.unread} unread updates` : data.notifications.emptyCopy}</p>
               <div className="mt-3 flex flex-col gap-3">
                 {data.notifications.items.map((item) => (
-                  <button key={item.key} type="button" className={`rounded-xl border border-[#e3e8f0] p-4 text-left ${item.read ? 'opacity-70' : 'bg-[#f5f7fb]'}`} onClick={() => { close(); navigate(item.href) }}>
+                  <button key={item.key} type="button" className={`rounded-xl border border-[#e3e8f0] p-4 text-left ${item.read ? 'opacity-70' : 'bg-[#f5f7fb]'}`} onClick={() => { close(); navigate(internalPath(item.href, '/notifications')) }}>
                     <p className="text-sm font-medium">{item.title}</p>
                     <p className="mt-2 text-sm text-[#67758c]">{item.body}</p>
                   </button>
@@ -54,6 +67,7 @@ export function Overlays() {
               </div>
               <div className="mt-5 flex flex-col gap-2">
                 <Button variant="outline" onClick={() => void wealth.markRead()}>Mark all as read</Button>
+                {wealth.actionError && <p className="text-sm text-[#896b24]" role="alert">{wealth.actionError}</p>}
                 <Button variant="ghost" onClick={close}>Done</Button>
               </div>
             </>
@@ -61,7 +75,7 @@ export function Overlays() {
           {overlay.type === 'account-menu' && data && (
             <>
               <DialogTitle>{data.account.shortName}</DialogTitle>
-              <DialogDescription>Gold account · {data.account.accountId}</DialogDescription>
+              <DialogDescription>{membershipLabel(data.account.membership)} · {data.account.accountId}</DialogDescription>
               <div className="mt-6 flex flex-col gap-2">
                 {[
                   ['Account details', '/account'],
@@ -77,10 +91,46 @@ export function Overlays() {
           )}
           {overlay.type === 'logout' && (
             <>
-              <DialogTitle>Log out of your account?</DialogTitle>
-              <DialogDescription>You will need to sign in again to view your account.</DialogDescription>
+              <span className="mb-4 flex size-14 items-center justify-center rounded-2xl bg-[#edf3ff]"><FigmaIcon name="shield" /></span>
+              <DialogTitle>{data.session.role === 'ADMIN' ? 'Log out of the manager workspace?' : 'Log out of your account?'}</DialogTitle>
+              <DialogDescription>{data.session.role === 'ADMIN' ? 'You will need to sign in again to review clients and operations.' : 'You will need to sign in again to view your account.'}</DialogDescription>
               <div className="mt-6 flex gap-3">
-                <Button onClick={() => void wealth.logout().then(() => navigate('/login'))}>Log out</Button>
+                <Button onClick={() => void signOut(data.session.role === 'ADMIN' ? '/admin/signed-out' : '/signed-out')}>Log out</Button>
+                <Button variant="ghost" onClick={close}>Cancel</Button>
+                {logoutError && <p className="text-sm text-[#896b24]" role="alert">{logoutError}</p>}
+              </div>
+            </>
+          )}
+          {overlay.type === 'sessions' && (
+            <>
+              <DialogTitle>Sign out other devices</DialogTitle>
+              <DialogDescription>Only this browser session is recorded for your account.</DialogDescription>
+              <p className="mt-4 text-sm text-[#67758c]">Other devices are not stored on this portal, so there is nothing else to sign out. You can still log out of this browser.</p>
+              <div className="mt-6 flex gap-3">
+                <Button onClick={() => void signOut('/signed-out')}>Log out this browser</Button>
+                {logoutError && <p className="text-sm text-[#896b24]" role="alert">{logoutError}</p>}
+                <Button variant="ghost" onClick={close}>Cancel</Button>
+              </div>
+            </>
+          )}
+          {overlay.type === 'export' && (
+            <>
+              <DialogTitle>Export statement</DialogTitle>
+              <DialogDescription>Statements are prepared as account documents.</DialogDescription>
+              <p className="mt-4 text-sm text-[#67758c]">Open Documents to download the latest statement prepared for this account.</p>
+              <div className="mt-6 flex gap-3">
+                <Button onClick={() => { close(); navigate('/documents') }}>View documents</Button>
+                <Button variant="ghost" onClick={close}>Cancel</Button>
+              </div>
+            </>
+          )}
+          {overlay.type === 'upload' && (
+            <>
+              <DialogTitle>Upload document</DialogTitle>
+              <DialogDescription>Identity documents are recorded by your account team.</DialogDescription>
+              <p className="mt-4 text-sm text-[#67758c]">This portal does not accept a file upload. Ask your account team to add the document, then review it under Documents.</p>
+              <div className="mt-6 flex gap-3">
+                <Button onClick={() => { close(); navigate('/documents') }}>View documents</Button>
                 <Button variant="ghost" onClick={close}>Cancel</Button>
               </div>
             </>
@@ -191,23 +241,26 @@ export function Overlays() {
 function MobileNav() {
   const { data, close, logout } = useWealth()
   const navigate = useNavigate()
+  const [logoutError, setLogoutError] = useState('')
   if (!data) return null
   const links = [
-    ['Portfolio overview', '/'],
-    ['Trading', '/investments/trading'],
-    ['Bonds', '/investments/bonds'],
-    ['Stocks', '/investments/stocks'],
-    ['Deposit accounts', '/investments/deposits'],
-    ['Funding', '/funding'],
-    ['Account details', '/account'],
+    ['Dashboard', '/'],
+    ['Portfolio', '/portfolio'],
+    ['Assets', '/assets'],
+    ['Investments', '/investments'],
+    ['Funds', '/funds'],
+    ['Transactions', '/transactions'],
+    ['KYC', '/kyc'],
     ['Documents', '/documents'],
-    ['Banking details', '/banking'],
-    ['Change password', '/security'],
+    ['Notifications', '/notifications'],
+    ['Profile', '/account'],
+    ['Security', '/security'],
+    ['Settings', '/settings'],
   ] as const
   return (
     <div className="fixed inset-0 z-50 overflow-auto bg-white p-6 lg:hidden">
       <div className="flex items-center justify-between">
-        <Logo />
+        <Logo tone="blue" />
         <button type="button" className="text-sm text-[#2458dc]" onClick={close}>Close</button>
       </div>
       <div className="mt-8 flex items-center gap-3">
@@ -217,13 +270,14 @@ function MobileNav() {
           <p className="text-xs text-[#67758c]">Personal account · {data.portfolio.cashAccount.mask}</p>
         </div>
       </div>
-      <p className="mt-3 text-xs tracking-[0.7px] text-[#896b24]">GOLD ACCOUNT</p>
+      <p className="mt-3 text-xs tracking-[0.7px] text-[#896b24]">{membershipLabel(data.account.membership)}</p>
       <p className="mt-1 text-xs text-[#67758c]">{data.account.email}</p>
       <div className="mt-6 flex flex-col">
         {links.map(([label, to]) => (
           <button key={to} type="button" className="h-12 text-left text-sm" onClick={() => { close(); navigate(to) }}>{label}</button>
         ))}
-        <button type="button" className="h-12 text-left text-sm" onClick={() => { close(); void logout().then(() => navigate('/login')) }}>Logout</button>
+        <button type="button" className="h-12 text-left text-sm" onClick={() => { void logout().then((signedOut) => { if (signedOut) { close(); navigate('/signed-out') } else setLogoutError('Unable to sign out. You are still signed in.') }) }}>Log out</button>
+        {logoutError && <p className="text-sm text-[#896b24]" role="alert">{logoutError}</p>}
       </div>
       <Button variant="outline" className="mt-4 w-full" onClick={close}>Close menu</Button>
     </div>
@@ -250,9 +304,17 @@ function AllocationDetail() {
 }
 
 function TransactionDetail() {
-  const { data, overlay } = useWealth()
+  const { data, overlay, close } = useWealth()
   const row = data?.transactions.find((item) => overlay.type === 'transaction' && item.reference === overlay.reference)
-  if (!row) return null
+  if (!row) {
+    return (
+      <>
+        <DialogTitle>Transaction unavailable</DialogTitle>
+        <DialogDescription>This transaction is no longer on the current list.</DialogDescription>
+        <Button className="mt-5" variant="ghost" onClick={close}>Done</Button>
+      </>
+    )
+  }
   return (
     <>
       <DialogTitle>{row.title}</DialogTitle>
@@ -285,9 +347,7 @@ function PerformanceDetail() {
 function AmountPicker({ kind }: { kind: 'deposit' | 'withdrawal' }) {
   const wealth = useWealth()
   const cash = wealth.data?.portfolio.summary.availableCash ?? 0
-  const options = kind === 'deposit'
-    ? [1000, 5000, 10000]
-    : [1000, 2500, cash]
+  const options = positiveAmounts(kind === 'deposit' ? [1000, 5000, 10000] : [1000, 2500, cash])
   return (
     <>
       <DialogTitle>Choose an amount</DialogTitle>
@@ -300,9 +360,13 @@ function AmountPicker({ kind }: { kind: 'deposit' | 'withdrawal' }) {
             key={amount}
             variant="outline"
             onClick={() => {
-              if (kind === 'deposit') wealth.setDepositAmount(amount)
-              else wealth.setWithdrawAmount(amount)
-              wealth.close()
+              if (kind === 'deposit') {
+                wealth.setDepositAmount(amount)
+                wealth.setOverlay({ type: 'review-deposit' })
+              } else {
+                wealth.setWithdrawAmount(amount)
+                wealth.setOverlay({ type: 'review-withdrawal' })
+              }
             }}
           >
             {money(amount)}{kind === 'withdrawal' && amount === cash ? ' · Full balance' : ''}
@@ -346,23 +410,28 @@ function Review({ kind }: { kind: 'deposit' | 'withdrawal' }) {
   const cash = wealth.data?.portfolio.summary.availableCash ?? 0
   const amount = kind === 'deposit' ? wealth.depositAmount : wealth.withdrawAmount
   const after = kind === 'deposit' ? cash + amount : cash - amount
+  const canSubmit = wealth.data?.session.role === 'ADMIN'
   return (
     <>
       <p className="text-[11px] font-medium text-[#2458dc]">STEP 2 · REVIEW REQUEST</p>
       <DialogTitle className="mt-3">{kind === 'deposit' ? 'Review deposit' : 'Review withdrawal'}</DialogTitle>
-      <DialogDescription>Check the details before confirming your request.</DialogDescription>
+      <DialogDescription>{canSubmit ? 'Check the details before confirming your request.' : 'Your account team records this transfer.'}</DialogDescription>
       <dl className="mt-6 grid gap-3 text-sm">
         <Row label="Amount" value={money(amount)} />
         <Row label="Account" value={wealth.data?.portfolio.cashAccount.label ?? 'Cash account'} />
         <Row label={kind === 'deposit' ? 'Method' : 'Destination'} value={kind === 'deposit' ? 'Bank transfer' : `Linked bank · ${wealth.data?.banking.accountNumberMasked || 'not added yet'}`} />
-        <Row label="Status after confirmation" value="Completed" />
-        <Row label="Cash after completion" value={money(after)} />
+        {canSubmit && <Row label="Status after confirmation" value="Completed" />}
+        {canSubmit && <Row label="Cash after completion" value={money(after)} />}
       </dl>
-      <p className="mt-4 text-xs text-[#67758c]">Your available cash updates as soon as you confirm.</p>
-      {wealth.actionError && <p className="mt-3 text-sm text-[#896b24]">{wealth.actionError}</p>}
-      <Button className="mt-5 w-full" disabled={wealth.busy || amount < 0.01} onClick={() => void (kind === 'deposit' ? wealth.submitDeposit() : wealth.submitWithdrawal())}>
-        Confirm request
-      </Button>
+      {canSubmit && <p className="mt-4 text-xs text-[#67758c]">Your available cash updates as soon as you confirm.</p>}
+      {wealth.actionError && <p className="mt-3 text-sm text-[#896b24]" role="alert">{wealth.actionError}</p>}
+      {canSubmit ? (
+        <Button className="mt-5 w-full" disabled={wealth.busy || amount < 0.01} onClick={() => void (kind === 'deposit' ? wealth.submitDeposit() : wealth.submitWithdrawal())}>
+          {wealth.busy ? 'Sending…' : 'Confirm request'}
+        </Button>
+      ) : (
+        <p className="mt-5 text-sm text-[#67758c]">Your account team records this transfer. Client accounts cannot submit it.</p>
+      )}
     </>
   )
 }

@@ -1,9 +1,96 @@
 import { useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
+import { FigmaIcon } from '@/components/FigmaIcon'
 import { Logo } from '@/components/Logo'
+import { Shell } from '@/components/Shell'
 import { Button } from '@/components/ui/button'
 import { api } from '@/lib/api'
 import { useWealth } from '@/wealth'
+
+type SecurityPrefs = { twoStep: boolean; alerts: boolean }
+
+function loadSecurity(): SecurityPrefs {
+  try {
+    const raw = localStorage.getItem('citi-security')
+    return raw ? { ...{ twoStep: true, alerts: true }, ...JSON.parse(raw) as SecurityPrefs } : { twoStep: true, alerts: true }
+  } catch {
+    return { twoStep: true, alerts: true }
+  }
+}
+
+export function SecurityPage() {
+  const { data, setOverlay } = useWealth()
+  const [prefs, setPrefs] = useState<SecurityPrefs>(loadSecurity)
+  if (!data) return null
+  const phone = data.account.mobilePhone ? `Mobile ending ${data.account.mobilePhone.slice(-4)}` : 'Not recorded'
+  function save() {
+    localStorage.setItem('citi-security', JSON.stringify(prefs))
+    setOverlay({ type: 'saved', title: 'Security preferences saved', body: 'Your sign-in preferences are saved on this device.', reference: 'SEC-LOCAL' })
+  }
+  return (
+    <Shell crumb="Security" title="Security" subtitle="Manage your password, verification and signed-in devices." actions={<Link to="/security/password" className="inline-flex h-11 items-center rounded-lg bg-[#2458dc] px-4 text-sm font-medium text-white">Change password</Link>}>
+      <section className="rounded-xl border border-[#e3e8f0] bg-white p-6">
+        <h2 className="font-display text-xl">Account protection</h2>
+        <dl className="mt-4">
+          <Row label="Password" value="Last updated on this account" />
+          <Row label="Two-step verification" value={prefs.twoStep ? 'On this device' : 'Off on this device'} />
+          <Row label="Verified email" value={data.account.email} />
+          <Row label="Recovery contact" value={phone} />
+        </dl>
+      </section>
+      <section className="mt-6 rounded-xl border border-[#e3e8f0] bg-white p-6">
+        <h2 className="font-display text-xl">Sign-in protection</h2>
+        <Preference title="Two-step verification" body="Saved on this device only. Sign-in still uses your email and password." on={prefs.twoStep} onToggle={() => setPrefs((current) => ({ ...current, twoStep: !current.twoStep }))} />
+        <Preference title="Sign-in alerts" body="Email me when a new device signs in." on={prefs.alerts} onToggle={() => setPrefs((current) => ({ ...current, alerts: !current.alerts }))} />
+        <button type="button" className="mt-2 inline-flex h-11 items-center rounded-lg bg-[#2458dc] px-4 text-sm font-medium text-white" onClick={save}>Save security preferences</button>
+      </section>
+      <section className="mt-6 overflow-x-auto rounded-xl border border-[#e3e8f0] bg-white p-6">
+        <h2 className="font-display text-xl">Active sessions</h2>
+        <div className="mt-4 min-w-[640px]">
+          <div className="grid grid-cols-4 bg-[#f5f7fb] text-[11px] font-medium text-[#67758c]">
+            {['DEVICE', 'LOCATION', 'LAST ACTIVE', 'STATUS'].map((label) => <span key={label} className="px-3 py-2">{label}</span>)}
+          </div>
+          <div className="grid grid-cols-4 items-center border-b border-[#e3e8f0] py-4 text-xs">
+            <span className="px-3">This browser</span>
+            <span className="px-3 text-[#67758c]">Current location</span>
+            <span className="px-3">Now</span>
+            <span className="px-3">Current session</span>
+          </div>
+        </div>
+      </section>
+      <section className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#e3e8f0] bg-white p-6">
+        <div>
+          <h2 className="text-base font-semibold">Account access</h2>
+          <p className="mt-2 text-sm text-[#67758c]">Sign out from your other devices if you no longer use them.</p>
+        </div>
+        <button type="button" className="inline-flex h-11 items-center rounded-lg border border-[#e3e8f0] bg-white px-4 text-sm font-medium text-[#2458dc]" onClick={() => setOverlay({ type: 'sessions' })}>Sign out other devices</button>
+      </section>
+    </Shell>
+  )
+}
+
+function Row({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex items-center justify-between gap-4 border-b border-[#e3e8f0] py-3 text-sm last:border-0">
+      <dt className="text-[#67758c]">{label}</dt>
+      <dd className="text-right font-medium">{value}</dd>
+    </div>
+  )
+}
+
+function Preference({ title, body, on, onToggle }: { title: string; body: string; on: boolean; onToggle: () => void }) {
+  return (
+    <div className="flex items-center justify-between gap-4 border-b border-[#e3e8f0] py-4">
+      <div>
+        <p className="text-sm font-medium">{title}</p>
+        <p className="mt-1 text-sm text-[#67758c]">{body}</p>
+      </div>
+      <button type="button" aria-pressed={on} aria-label={title} onClick={onToggle}>
+        <FigmaIcon name={on ? 'toggleOn' : 'toggleOff'} />
+      </button>
+    </div>
+  )
+}
 
 function strengthOf(password: string) {
   const checks = {
@@ -17,9 +104,9 @@ function strengthOf(password: string) {
   return { checks, score, label }
 }
 
-export function SecurityPage() {
+export function PasswordPage() {
   const navigate = useNavigate()
-  const { setOverlay } = useWealth()
+  const { logout } = useWealth()
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
   const [show, setShow] = useState(false)
@@ -28,19 +115,30 @@ export function SecurityPage() {
   const strength = useMemo(() => strengthOf(password), [password])
 
   async function submit() {
+    if (!strength.checks.length || !strength.checks.upper || !strength.checks.lower || !strength.checks.symbol) {
+      setError('Your password should include 8+ characters, an uppercase letter, a lowercase letter, and a number or symbol.')
+      return
+    }
+    if (password !== confirm) {
+      setError('Enter the same password in both fields.')
+      return
+    }
     setBusy(true)
     setError('')
     try {
-      const result = await api.password(password, confirm)
+      await api.password(password, confirm)
+      sessionStorage.setItem('citi-password-updated', '1')
+      const signedOut = await logout()
+      if (!signedOut) {
+        sessionStorage.removeItem('citi-password-updated')
+        setError('Your password was updated, but this browser is still signed in. Log out, then sign in with the new password.')
+        return
+      }
       setPassword('')
       setConfirm('')
-      setOverlay({
-        type: 'saved',
-        title: 'Password updated',
-        body: 'Your password has been updated.',
-        reference: result.reference,
-      })
+      navigate('/password-updated')
     } catch (cause) {
+      sessionStorage.removeItem('citi-password-updated')
       setError(cause instanceof Error ? cause.message : 'Unable to update the password.')
     } finally {
       setBusy(false)
@@ -91,7 +189,7 @@ export function SecurityPage() {
           </div>
           <PasswordField label="Confirm new password" value={confirm} shown={show} onToggle={() => setShow((value) => !value)} onChange={setConfirm} />
           {error && <p className="mt-3 text-sm text-[#896b24]">{error}</p>}
-          <Button className="mt-6 w-full" disabled={busy}>Set new password</Button>
+          <Button className="mt-6 w-full" disabled={busy}>{busy ? 'Saving…' : 'Set new password'}</Button>
           <Button type="button" variant="ghost" className="mt-2 w-full" onClick={() => navigate('/account')}>Back to account</Button>
         </form>
       </main>

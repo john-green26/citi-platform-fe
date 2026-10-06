@@ -26,6 +26,9 @@ export type Overlay =
   | { type: 'saved'; title: string; body: string; reference: string }
   | { type: 'insufficient' }
   | { type: 'bank-transfer' }
+  | { type: 'export' }
+  | { type: 'upload' }
+  | { type: 'sessions' }
 
 export type AuthState = 'loading' | 'anonymous' | 'ready' | 'error'
 
@@ -53,7 +56,7 @@ type WealthValue = {
   submitDeposit: () => Promise<void>
   submitWithdrawal: () => Promise<void>
   markRead: () => Promise<void>
-  logout: () => Promise<void>
+  logout: () => Promise<boolean>
   busy: boolean
   actionError: string
 }
@@ -102,6 +105,20 @@ export function WealthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     void reload()
   }, [reload])
+
+  useEffect(() => {
+    const onInactive = () => {
+      setData(null)
+      setDraft(null)
+      setBankDraft(null)
+      setAuth('anonymous')
+      setError('')
+      setOverlay({ type: 'none' })
+      setActionError('')
+    }
+    window.addEventListener('citi-inactive', onInactive)
+    return () => window.removeEventListener('citi-inactive', onInactive)
+  }, [])
 
   const close = () => setOverlay({ type: 'none' })
 
@@ -177,6 +194,11 @@ export function WealthProvider({ children }: { children: ReactNode }) {
       }
     },
     submitDeposit: async () => {
+      if (data?.session.role !== 'ADMIN') {
+        setActionError('Your account team records deposits. Client accounts cannot submit them.')
+        setOverlay({ type: 'review-deposit' })
+        return
+      }
       setOverlay({ type: 'processing', kind: 'deposit' })
       setBusy(true)
       setActionError('')
@@ -185,13 +207,18 @@ export function WealthProvider({ children }: { children: ReactNode }) {
         setOverlay({ type: 'deposit-success', result })
         await reload()
       } catch (cause) {
-        setActionError(cause instanceof Error ? cause.message : 'Unable to submit the deposit.')
+        setActionError(fundingError(cause, 'Unable to submit the deposit.'))
         setOverlay({ type: 'review-deposit' })
       } finally {
         setBusy(false)
       }
     },
     submitWithdrawal: async () => {
+      if (data?.session.role !== 'ADMIN') {
+        setActionError('Your account team records withdrawals. Client accounts cannot submit them.')
+        setOverlay({ type: 'review-withdrawal' })
+        return
+      }
       setOverlay({ type: 'processing', kind: 'withdrawal' })
       setBusy(true)
       setActionError('')
@@ -200,28 +227,47 @@ export function WealthProvider({ children }: { children: ReactNode }) {
         setOverlay({ type: 'withdrawal-success', result })
         await reload()
       } catch (cause) {
-        const code = cause instanceof Error && 'code' in cause ? (cause as { code?: string }).code : undefined
-        setActionError(cause instanceof Error ? cause.message : 'Unable to submit the withdrawal.')
+        const code = cause instanceof ApiError ? cause.code : undefined
+        setActionError(fundingError(cause, 'Unable to submit the withdrawal.'))
         setOverlay(code === 'INSUFFICIENT_CASH' ? { type: 'insufficient' } : { type: 'review-withdrawal' })
       } finally {
         setBusy(false)
       }
     },
     markRead: async () => {
-      const notifications = await api.readNotifications()
-      setData((current) => (current ? { ...current, notifications } : current))
+      setActionError('')
+      try {
+        const notifications = await api.readNotifications()
+        setData((current) => (current ? { ...current, notifications } : current))
+      } catch (cause) {
+        setActionError(cause instanceof Error ? cause.message : 'Unable to update notifications.')
+      }
     },
     logout: async () => {
-      await api.logout()
+      try {
+        await api.logout()
+      } catch (cause) {
+        const status = cause instanceof ApiError ? cause.status : 0
+        if (status !== 401) return false
+      }
+      sessionStorage.removeItem('citi-had-session')
+      sessionStorage.removeItem('citi-workspace')
       setData(null)
       setDraft(null)
       setBankDraft(null)
       setAuth('anonymous')
       setOverlay({ type: 'none' })
+      setActionError('')
+      return true
     },
   }), [actionError, auth, bankDraft, busy, data, depositAmount, document, draft, error, loading, overlay, reload, withdrawAmount])
 
   return <WealthContext.Provider value={value}>{children}</WealthContext.Provider>
+}
+
+function fundingError(cause: unknown, fallback: string) {
+  if (cause instanceof ApiError && cause.status === 403) return 'Your account team records this transfer. Client accounts cannot submit it.'
+  return cause instanceof Error ? cause.message : fallback
 }
 
 export function useWealth() {

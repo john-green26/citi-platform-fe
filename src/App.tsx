@@ -3,11 +3,14 @@ import { Navigate, Outlet, Route, Routes, useLocation, useParams } from 'react-r
 import { Overlays } from '@/components/Overlays'
 import { AccountPage, BankingPage, DocumentsPage } from '@/pages/AccountPage'
 import { AdminBonds, AdminClient, AdminClients, AdminHome, AdminInvestments, AdminReports, AdminSettings, AdminStocks, AdminTransactions } from '@/pages/admin/AdminPages'
-import { LoginPage } from '@/pages/AuthPage'
+import { AdminAllocation, AdminAssetDetail, AdminAssets, AdminAudit, AdminDocuments, AdminFundDetail, AdminFunds, AdminInvestmentDetail, AdminKyc, AdminKycDetail, AdminNotifications, AdminRoles, AdminTransactionDetail, AdminUsers } from '@/pages/admin/AdminWorkspace'
+import { CheckEmailPage, EmailVerificationPage, LoginPage, PortalStatusPage, ResetLinkExpiredPage, SignInHelpPage, VerifyIdentityPage } from '@/pages/AuthPage'
 import { FundingPage, MoneyPage } from '@/pages/FundingPage'
 import { InvestmentsPage } from '@/pages/InvestmentsPage'
 import { OverviewPage } from '@/pages/OverviewPage'
-import { SecurityPage } from '@/pages/SecurityPage'
+import { AssetDetailPage, AssetsPage, FundsPage, KycPage, NotificationsPage, PortfolioPage, SettingsPage, TransactionDetailPage, TransactionsPage } from '@/pages/PortalPages'
+import { PasswordPage, SecurityPage } from '@/pages/SecurityPage'
+import { anonymousTarget, INACTIVE_ACCOUNT, signedOutTarget } from '@/lib/portal'
 import { useWealth } from '@/wealth'
 
 export default function App() {
@@ -15,24 +18,62 @@ export default function App() {
     <>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
+        <Route path="/admin/login" element={<LoginPage workspace="manager" />} />
         <Route path="/register" element={<Navigate to="/login" replace />} />
-        <Route path="/signed-out" element={<Navigate to="/login" replace />} />
+        <Route path="/signed-out" element={<PortalStatusPage title="Signed out" body="You have signed out of the client portal. Sign in again to view your account." action="Sign in" to="/login" />} />
+        <Route path="/session-expired" element={<SessionExpiredPage />} />
+        <Route path="/verify-email" element={<EmailVerificationPage />} />
+        <Route path="/verify-identity" element={<VerifyIdentityPage />} />
+        <Route path="/admin/verify-identity" element={<VerifyIdentityPage workspace="manager" />} />
+        <Route path="/check-email" element={<CheckEmailPage />} />
+        <Route path="/admin/check-email" element={<CheckEmailPage workspace="manager" />} />
+        <Route path="/reset-link-expired" element={<ResetLinkExpiredPage />} />
+        <Route path="/admin/reset-link-expired" element={<ResetLinkExpiredPage workspace="manager" />} />
+        <Route path="/sign-in-help" element={<SignInHelpPage />} />
+        <Route path="/admin/sign-in-help" element={<SignInHelpPage workspace="manager" />} />
+        <Route path="/password-updated" element={<PasswordUpdatedPage />} />
+        <Route path="/admin/password-updated" element={<PasswordUpdatedPage workspace="manager" />} />
+        <Route path="/admin/signed-out" element={<PortalStatusPage workspace="manager" title="Signed out" body="You have signed out of the manager workspace. Sign in again to review clients and operations." action="Back to sign in" to="/admin/login" />} />
+        <Route path="/access-denied" element={<PortalStatusPage title="Access denied" body="Your account does not have permission to open this page. Return to your dashboard or contact your account manager." action="Back to dashboard" to="/" />} />
         <Route path="/welcome" element={<Navigate to="/" replace />} />
         <Route element={<AdminGuard />}>
           <Route path="/admin" element={<AdminHome />} />
           <Route path="/admin/clients" element={<AdminClients />} />
           <Route path="/admin/clients/:id" element={<AdminClient />} />
+          <Route path="/admin/assets" element={<AdminAssets />} />
+          <Route path="/admin/assets/:kind/:id" element={<AdminAssetDetail />} />
           <Route path="/admin/transactions" element={<AdminTransactions />} />
+          <Route path="/admin/transactions/:reference" element={<AdminTransactionDetail />} />
           <Route path="/admin/investments" element={<AdminInvestments />} />
+          <Route path="/admin/investments/allocate" element={<AdminAllocation />} />
+          <Route path="/admin/investments/:id" element={<AdminInvestmentDetail />} />
+          <Route path="/admin/funds" element={<AdminFunds />} />
+          <Route path="/admin/funds/:clientId" element={<AdminFundDetail />} />
+          <Route path="/admin/kyc" element={<AdminKyc />} />
+          <Route path="/admin/kyc/:id" element={<AdminKycDetail />} />
+          <Route path="/admin/documents" element={<AdminDocuments />} />
           <Route path="/admin/bonds" element={<AdminBonds />} />
           <Route path="/admin/stocks" element={<AdminStocks />} />
           <Route path="/admin/reports" element={<AdminReports />} />
+          <Route path="/admin/audit" element={<AdminAudit />} />
+          <Route path="/admin/notifications" element={<AdminNotifications />} />
+          <Route path="/admin/users" element={<AdminUsers />} />
+          <Route path="/admin/roles" element={<AdminRoles />} />
           <Route path="/admin/settings" element={<AdminSettings />} />
         </Route>
         <Route element={<Guard />}>
           <Route path="/" element={<OverviewPage />} />
+          <Route path="/portfolio" element={<PortfolioPage />} />
+          <Route path="/assets" element={<AssetsPage />} />
+          <Route path="/assets/:key" element={<AssetDetailPage />} />
           <Route path="/investments" element={<InvestmentsPage />} />
           <Route path="/investments/:focus" element={<InvestmentsPage />} />
+          <Route path="/funds" element={<FundsPage />} />
+          <Route path="/transactions" element={<TransactionsPage />} />
+          <Route path="/transactions/:reference" element={<TransactionDetailPage />} />
+          <Route path="/kyc" element={<KycPage />} />
+          <Route path="/notifications" element={<NotificationsPage />} />
+          <Route path="/settings" element={<SettingsPage />} />
           <Route path="/funding" element={<FundingPage />} />
           <Route path="/add-funds" element={<MoneyPage mode="deposit" />} />
           <Route path="/withdraw" element={<MoneyPage mode="withdrawal" />} />
@@ -41,8 +82,9 @@ export default function App() {
           <Route path="/documents/:slug" element={<DocumentRoute />} />
           <Route path="/banking" element={<BankingPage />} />
           <Route path="/security" element={<SecurityPage />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
+          <Route path="/security/password" element={<PasswordPage />} />
         </Route>
+        <Route path="*" element={<PortalStatusPage title="Page not found" body="This page may have moved or the link may be incomplete. Return to your dashboard to continue." action="Back to dashboard" to="/" />} />
       </Routes>
       <Overlays />
     </>
@@ -52,10 +94,14 @@ export default function App() {
 function AdminGuard() {
   const location = useLocation()
   const { data, auth, error, reload } = useWealth()
+  useEffect(() => {
+    if (auth === 'ready' && data?.session.role === 'ADMIN') sessionStorage.setItem('citi-workspace', 'admin')
+  }, [auth, data?.session.role])
+  if (sessionStorage.getItem('citi-password-updated') === '1') return <Navigate to="/password-updated" replace />
   if (auth === 'loading') return <Status label="Loading the administration desk…" />
   if (auth === 'error' && !data) return <Status label={error || 'Check that the API is running, then try again.'} onRetry={() => void reload()} />
-  if (auth !== 'ready' || !data) return <Navigate to="/login" replace state={{ from: location.pathname }} />
-  if (data.session.role !== 'ADMIN') return <Navigate to="/" replace />
+  if (auth !== 'ready' || !data) return <Navigate to={sessionTarget('admin')} replace state={{ from: location.pathname }} />
+  if (data.session.role !== 'ADMIN') return <Navigate to="/access-denied" replace />
   return <Outlet />
 }
 
@@ -73,6 +119,10 @@ function Status({ label, onRetry }: { label: string; onRetry?: () => void }) {
 function Guard() {
   const location = useLocation()
   const { data, auth, error, reload } = useWealth()
+  useEffect(() => {
+    if (auth === 'ready') sessionStorage.setItem('citi-workspace', data?.session.role === 'ADMIN' ? 'admin' : 'client')
+  }, [auth, data?.session.role])
+  if (sessionStorage.getItem('citi-password-updated') === '1') return <Navigate to="/password-updated" replace />
   if (auth === 'loading') {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#f5f7fb] px-6">
@@ -91,8 +141,46 @@ function Guard() {
       </div>
     )
   }
-  if (auth !== 'ready' || !data) return <Navigate to="/login" replace state={{ from: location.pathname }} />
+  if (auth !== 'ready' || !data) return <Navigate to={sessionTarget('client')} replace state={{ from: location.pathname }} />
   return <Outlet />
+}
+
+function sessionTarget(area: 'client' | 'admin') {
+  return anonymousTarget(area, sessionStorage.getItem('citi-had-session') === '1')
+}
+
+function SessionExpiredPage() {
+  const to = signedOutTarget(sessionStorage.getItem('citi-workspace'))
+  const inactive = sessionStorage.getItem('citi-inactive-message') === INACTIVE_ACCOUNT
+  useEffect(() => {
+    sessionStorage.removeItem('citi-had-session')
+  }, [])
+  return (
+    <PortalStatusPage
+      title={inactive ? 'This account is not active' : 'Your session has ended'}
+      body={inactive ? INACTIVE_ACCOUNT : 'For your privacy, you’ve been signed out after a period of inactivity. Sign in again to continue.'}
+      action="Sign in again"
+      to={to}
+    />
+  )
+}
+
+function PasswordUpdatedPage({ workspace = 'client' }: { workspace?: 'client' | 'manager' }) {
+  useEffect(() => {
+    sessionStorage.removeItem('citi-password-updated')
+  }, [])
+  const manager = workspace === 'manager'
+  return (
+    <PortalStatusPage
+      workspace={workspace}
+      icon="check"
+      iconWell="bg-[#eaf7f1]"
+      title="Password updated"
+      body={manager ? 'Your new password is ready. Sign in again to open the manager workspace.' : 'Your new password is ready. Sign in again to access your accounts.'}
+      action="Back to sign in"
+      to={manager ? '/admin/login' : '/login'}
+    />
+  )
 }
 
 function DocumentRoute() {

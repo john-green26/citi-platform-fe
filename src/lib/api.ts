@@ -1,3 +1,15 @@
+import { INACTIVE_ACCOUNT } from '@/lib/portal'
+
+export function noteInactiveAccount(status: number, message: string | undefined): void {
+  if (status !== 401 || message !== INACTIVE_ACCOUNT) return
+  try {
+    sessionStorage.setItem('citi-inactive-message', INACTIVE_ACCOUNT)
+  } catch {
+    /* storage can be unavailable */
+  }
+  window.dispatchEvent(new Event('citi-inactive'))
+}
+
 export type Summary = {
   currentBalance: number
   activelyInvested: number
@@ -182,6 +194,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
   if (!response.ok) {
     const message = Array.isArray(body.message) ? body.message.join(' ') : body.message
+    noteInactiveAccount(response.status, message)
     const error = new ApiError(message || 'Something went wrong. Please try again.', response.status)
     error.code = body.code
     error.availableCash = body.availableCash

@@ -1,4 +1,4 @@
-import { ApiError } from '@/lib/api'
+import { ApiError, noteInactiveAccount } from '@/lib/api'
 
 export type Page<T> = { items: T[]; page: number; pageSize: number; total: number }
 
@@ -110,6 +110,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const body = (await response.json().catch(() => ({}))) as { message?: string | string[] }
   if (!response.ok) {
     const message = Array.isArray(body.message) ? body.message.join(' ') : body.message
+    noteInactiveAccount(response.status, message)
     throw new ApiError(message || 'Something went wrong. Please try again.', response.status)
   }
   return body as T
@@ -120,15 +121,30 @@ export const adminApi = {
   reports: () => request<Summary & { byType: { type: string; count: number; amount: number }[]; audits: AuditRow[] }>('/admin/reports'),
   settings: () => request<ClientRow>('/admin/settings'),
   clients: (q = '') => request<Page<ClientRow>>(`/clients?limit=50${q ? `&q=${encodeURIComponent(q)}` : ''}`),
-  client: (id: string) => request<{ client: ClientRow; investments: AdminInvestment[]; transactions: AdminTransaction[]; bonds: Holding[]; stocks: Holding[] }>(`/clients/${id}`),
+  client: (id: string) => request<{ client: ClientRow; investments: AdminInvestment[]; transactions: AdminTransaction[]; bonds: Holding[]; stocks: Holding[] }>(`/clients/${encodeURIComponent(id)}`),
+  setClientStatus: (id: string, status: 'Active' | 'Suspended') =>
+    request<ClientRow>(`/clients/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ status }) }),
   createClient: (body: { name: string; email: string; password: string }) =>
     request<ClientRow>('/clients', { method: 'POST', body: JSON.stringify(body) }),
-  transactions: (query = '') => request<Page<AdminTransaction>>(`/transactions?limit=50${query}`),
+  transactions: (query = '') => {
+    const params = new URLSearchParams(query.replace(/^[?&]/, ''))
+    if (!params.has('limit')) params.set('limit', '50')
+    return request<Page<AdminTransaction>>(`/transactions?${params.toString()}`)
+  },
   createTransaction: (body: Record<string, unknown>) =>
     request<AdminTransaction>('/transactions', { method: 'POST', body: JSON.stringify(body) }),
-  updateTransaction: (id: string, body: Record<string, unknown>) =>
-    request<AdminTransaction>(`/transactions/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
-  investments: (query = '') => request<Page<AdminInvestment>>(`/investments?limit=50${query}`),
+  updateTransaction: (id: string, body: { status: string; clientId: string }) => {
+    const params = new URLSearchParams({ clientId: body.clientId })
+    return request<AdminTransaction>(`/transactions/${encodeURIComponent(id)}?${params.toString()}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    })
+  },
+  investments: (query = '') => {
+    const params = new URLSearchParams(query.replace(/^[?&]/, ''))
+    if (!params.has('limit')) params.set('limit', '100')
+    return request<Page<AdminInvestment>>(`/investments?${params.toString()}`)
+  },
   createInvestment: (body: Record<string, unknown>) =>
     request<AdminInvestment>('/investments', { method: 'POST', body: JSON.stringify(body) }),
   updateInvestment: (id: string, body: Record<string, unknown>) =>
