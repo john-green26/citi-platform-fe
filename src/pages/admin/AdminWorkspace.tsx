@@ -1,13 +1,14 @@
-import { type FormEvent, useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { AdminShell } from '@/components/AdminShell'
+import { RecordPager } from '@/components/RecordPager'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { FigmaIcon } from '@/components/FigmaIcon'
 import { adminApi, type AdminInvestment, type AdminTransaction, type AuditRow, type Bond, type ClientRow, type Holding, type Stock } from '@/lib/admin'
-import { ApiError } from '@/lib/api'
+import { ApiError, api, type DocumentSummary, type KycOverview, type MfaStatus } from '@/lib/api'
 import { money } from '@/lib/format'
-import { quantityLabel, transactionPath, transactionUpdateBody } from '@/lib/portal'
-import { useWealth } from '@/wealth'
+import { administratorDirectory, typeLabel, kycStatusLabel, LIST_LIMIT, moreRecords, quantityLabel, recordedWhen, routeMissing, transactionPath, transactionUpdateBody, type ListShape } from '@/lib/portal'
+import { useWealth } from '@/wealth-context'
 
 function useLoad<T>(load: () => Promise<T>) {
   const [data, setData] = useState<T | null>(null)
@@ -36,7 +37,7 @@ export function AdminAssets() {
   const bonds = data?.[0].items ?? []
   const stocks = data?.[1].items ?? []
   return (
-    <AdminShell crumb="Assets" title="Assets" subtitle="Bonds and stocks available to client accounts." actions={<Link to="/admin/bonds" className="text-sm font-medium text-[#2458dc]">Manage bonds</Link>}>
+    <AdminShell crumb="Assets" title="Assets" subtitle="Bonds and stocks available to client accounts." actions={<div className="flex flex-wrap gap-3"><Link to="/admin/bonds" className="inline-flex h-11 items-center rounded-lg bg-[#2458dc] px-4 text-sm font-medium text-white">Add bond</Link><Link to="/admin/stocks" className="inline-flex h-11 items-center rounded-lg bg-[#2458dc] px-4 text-sm font-medium text-white">Add stock</Link></div>}>
       <State loading={loading} error={error} />
       {data && (
         <div className="grid gap-6">
@@ -72,13 +73,30 @@ function Catalogue({ title, rows }: { title: string; rows: { id: string; name: s
 }
 
 export function AdminFunds() {
-  const load = useState(() => () => adminApi.transactions('&status='))[0]
-  const { data, error, loading } = useLoad(load)
-  const rows = (data?.items ?? []).filter((row) => /deposit|withdraw/i.test(row.type))
+  const [skip, setSkip] = useState(0)
+  const shape = useRef<ListShape>('array')
+  const [rows, setRows] = useState<AdminTransaction[]>([])
+  const [meta, setMeta] = useState<{ count: number; total: number | null; limit: number } | null>(null)
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(true)
+  useEffect(() => {
+    let live = true
+    adminApi.transactions('&status=', skip, shape.current)
+      .then((list) => {
+        if (!live) return
+        shape.current = list.shape
+        setRows(list.items.filter((row) => /deposit|withdraw/i.test(row.type)))
+        setMeta({ count: list.items.length, total: list.total, limit: list.limit })
+        setError('')
+      })
+      .catch((cause: unknown) => { if (live) setError(cause instanceof Error ? cause.message : 'Unable to load this page.') })
+      .finally(() => { if (live) setLoading(false) })
+    return () => { live = false }
+  }, [skip])
   return (
-    <AdminShell crumb="Funds" title="Funds" subtitle="Deposits and withdrawals recorded against client cash accounts.">
+    <AdminShell crumb="Funds" title="Funds" subtitle="Deposits and withdrawals recorded against client cash accounts." actions={<Link to="/admin/funds/add" className="inline-flex h-11 items-center rounded-lg bg-[#2458dc] px-4 text-sm font-medium text-white">Add funds</Link>}>
       <State loading={loading} error={error} />
-      {data && (
+      {!loading && !error && (
         <section className="overflow-x-auto rounded-xl border border-[#e3e8f0] bg-white p-6">
           <div className="min-w-[720px]">
             <div className="grid grid-cols-5 bg-[#f5f7fb] text-[11px] font-medium text-[#67758c]">
@@ -88,13 +106,14 @@ export function AdminFunds() {
             {rows.map((row) => (
               <div key={row.transactionId} className="grid grid-cols-5 items-center border-b border-[#e3e8f0] py-3 text-xs">
                 <Link to={`/admin/funds/${encodeURIComponent(row.clientId)}`} className="px-3 font-medium text-[#2458dc]">{row.clientName}</Link>
-                <span className="px-3">{row.type}</span>
+                <span className="px-3">{typeLabel(row.type)}</span>
                 <span className="px-3">{row.dateLabel}</span>
                 <span className="px-3">{money(row.amount, true)}</span>
                 <span className="px-3">{prettyStatus(row.status)} · <Link to={transactionPath(row.reference, row.clientId)} className="font-medium text-[#2458dc]">Review</Link></span>
               </div>
             ))}
           </div>
+          <RecordPager skip={skip} limit={meta?.limit ?? LIST_LIMIT} count={meta?.count ?? 0} total={meta?.total ?? null} onSkip={setSkip} />
         </section>
       )}
     </AdminShell>
@@ -102,15 +121,21 @@ export function AdminFunds() {
 }
 
 export function AdminKyc() {
-  const load = useState(() => () => adminApi.clients())[0]
+  const load = useState(() => async () => {
+    const page = await adminApi.clients()
+    const clients = page.items.filter((row) => row.role !== 'ADMIN')
+    const records = await Promise.all(clients.map((row) => adminApi.clientKyc(row.accountId).catch(() => null)))
+    return { items: clients.map((row, index) => ({ client: row, kyc: records[index] })) }
+  })[0]
   const { data, error, loading } = useLoad(load)
   const [note, setNote] = useState('')
   const rows = data?.items ?? []
-  const awaiting = rows.filter((row) => !/active|verified/i.test(row.status)).length
-  const needs = rows.filter((row) => /info|pending|review/i.test(row.status)).length
-  const verified = rows.filter((row) => /active|verified/i.test(row.status)).length
+  const kycOf = (row: (typeof rows)[number]) => (row.kyc?.status ?? 'NOT_SUBMITTED').toUpperCase()
+  const awaiting = rows.filter((row) => kycOf(row) === 'PENDING').length
+  const needs = rows.filter((row) => kycOf(row) === 'REJECTED' || kycOf(row) === 'NOT_SUBMITTED' || kycOf(row) === 'MISSING').length
+  const verified = rows.filter((row) => kycOf(row) === 'APPROVED').length
   return (
-    <AdminShell crumb="KYC management" title="KYC management" subtitle="Prioritise verification reviews and outstanding client requirements." actions={<button type="button" className="inline-flex h-11 items-center rounded-lg border border-[#e3e8f0] bg-white px-4 text-sm font-medium text-[#2458dc]" onClick={() => setNote('This desk does not export a file. The queue below is the current client list.')}>Export review queue</button>}>
+    <AdminShell crumb="KYC management" title="KYC management" subtitle="Prioritise verification reviews and outstanding client requirements." actions={<button type="button" className="inline-flex h-11 items-center rounded-lg bg-[#2458dc] px-4 text-sm font-medium text-white" onClick={() => setNote('This desk does not export a file. The queue below is the current client list.')}>Export review queue</button>}>
       {note && <p className="mb-6 text-sm text-[#67758c]">{note}</p>}
       <State loading={loading} error={error} />
       {data && (
@@ -118,23 +143,23 @@ export function AdminKyc() {
           <div className="grid gap-6 lg:grid-cols-3">
             <Metric label="Awaiting review" value={String(awaiting)} caption="Complete submissions" />
             <Metric label="Needs information" value={String(needs)} caption="Client response required" />
-            <Metric label="Verified" value={String(verified)} caption="On the current client list" />
+            <Metric label="Approved" value={String(verified)} caption="On the current client list" />
           </div>
           <section className="overflow-x-auto rounded-xl border border-[#e3e8f0] bg-white p-6">
             <h2 className="font-display text-xl">Verification queue</h2>
             <div className="mt-5 min-w-[760px]">
               <div className="grid grid-cols-6 bg-[#f5f7fb] py-3 text-[11px] font-medium text-[#67758c]">
-                {['CLIENT', 'CLIENT ID', 'REVIEW TYPE', 'SUBMITTED', 'STATUS', 'ACTION'].map((label) => <span key={label} className="px-2">{label === 'ACTION' ? '' : label}</span>)}
+                {['CLIENT', 'CLIENT ID', 'DOCUMENTS', 'SUBMITTED', 'STATUS', 'ACTION'].map((label) => <span key={label} className="px-2">{label === 'ACTION' ? '' : label}</span>)}
               </div>
               {rows.length === 0 && <p className="py-6 text-sm text-[#67758c]">No data to display</p>}
-              {rows.map((row) => (
-                <div key={row.accountId} className="grid grid-cols-6 items-center border-b border-[#e3e8f0] py-3 text-sm">
-                  <span>{row.displayName}</span>
-                  <span>{row.accountId}</span>
-                  <span>Account review</span>
-                  <span>Not recorded</span>
-                  <span className={statusClass(row.status)}>{row.status}</span>
-                  <Link to={`/admin/kyc/${row.accountId}`} className="font-medium text-[#2458dc]">Review</Link>
+              {rows.map(({ client, kyc }) => (
+                <div key={client.accountId} className="grid grid-cols-6 items-center border-b border-[#e3e8f0] py-3 text-sm">
+                  <span className="px-2">{client.displayName}</span>
+                  <span className="px-2">{client.accountId}</span>
+                  <span className="px-2">{kyc ? String(kyc.documentCount) : '—'}</span>
+                  <span className="px-2">{recordedWhen(kyc?.submittedAt)}</span>
+                  <span className="px-2">{kycStatusLabel(kyc?.status)}</span>
+                  <Link to={`/admin/kyc/${client.accountId}`} className="px-2 font-medium text-[#2458dc]">Review</Link>
                 </div>
               ))}
             </div>
@@ -154,80 +179,126 @@ export function AdminKyc() {
 
 export function AdminKycDetail() {
   const { id = '' } = useParams()
-  const [data, setData] = useState<Awaited<ReturnType<typeof adminApi.client>> | null>(null)
+  const [clientName, setClientName] = useState('')
+  const [kyc, setKyc] = useState<KycOverview | null>(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
+  const [ask, setAsk] = useState<'APPROVED' | 'REJECTED' | ''>('')
+  const [reason, setReason] = useState('')
+  const [formError, setFormError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [downloading, setDownloading] = useState('')
   useEffect(() => {
     let live = true
-    setLoading(true)
-    adminApi.client(id)
-      .then((next) => { if (live) setData(next) })
+    Promise.all([adminApi.client(id), adminApi.clientKyc(id)])
+      .then(([profile, overview]) => {
+        if (!live) return
+        setClientName(profile.client.displayName)
+        setKyc(overview)
+      })
       .catch((cause: unknown) => { if (live) setError(cause instanceof Error ? cause.message : 'Unable to load this page.') })
       .finally(() => { if (live) setLoading(false) })
     return () => { live = false }
   }, [id])
-  const client = data?.client
-  const [ask, setAsk] = useState<'changes' | 'approve' | ''>('')
-  const [note, setNote] = useState('')
+  async function decide() {
+    if (ask === 'REJECTED' && !reason.trim()) {
+      setFormError('Give a reason so the client knows what to resubmit.')
+      return
+    }
+    if (!ask) return
+    setBusy(true)
+    setFormError('')
+    try {
+      const result = await adminApi.kycDecision(id, { decision: ask, reason: reason.trim() || undefined })
+      setKyc(result.kyc)
+      setNotice(`Verification is ${result.status.toLowerCase()}.`)
+      setAsk('')
+      setReason('')
+    } catch (cause) {
+      setFormError(cause instanceof ApiError ? cause.message : 'Unable to record this decision.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  async function downloadFile(documentId: string, name: string) {
+    setDownloading(documentId)
+    setFormError('')
+    try {
+      await api.downloadAttachment(`/kyc/documents/${encodeURIComponent(documentId)}/file`, name)
+    } catch (cause) {
+      setFormError(cause instanceof ApiError ? cause.message : 'Unable to download this file.')
+    } finally {
+      setDownloading('')
+    }
+  }
+  const status = kycStatusLabel(kyc?.status)
   return (
     <AdminShell
-      crumb={client ? `${client.displayName} · KYC review` : 'KYC review'}
+      crumb={clientName ? `${clientName} · KYC review` : 'KYC review'}
       eyebrow="KYC management / KYC details"
-      title={client ? `${client.displayName} · KYC review` : 'KYC review'}
-      subtitle={client ? `${client.accountId} · ${client.status}` : 'Loading the client record.'}
+      title={clientName ? `${clientName} · KYC review` : 'KYC review'}
+      subtitle={kyc ? `${id} · ${status}` : 'Loading the verification record.'}
       back={{ to: '/admin/kyc', label: '←  Back to KYC' }}
-      actions={client ? (
+      actions={kyc ? (
         <div className="flex flex-wrap gap-3">
-          <button type="button" className="inline-flex h-11 items-center rounded-lg border border-[#e3e8f0] bg-white px-4 text-sm font-medium text-[#2458dc]" onClick={() => setAsk('changes')}>Request changes</button>
-          <button type="button" className="inline-flex h-11 items-center rounded-lg bg-[#2458dc] px-4 text-sm font-medium text-white" onClick={() => setAsk('approve')}>Approve verification</button>
+          <button type="button" className="inline-flex h-11 items-center rounded-lg border border-[#e3e8f0] bg-white px-4 text-sm font-medium text-[#2458dc]" onClick={() => { setFormError(''); setAsk('REJECTED') }}>Reject</button>
+          <button type="button" className="inline-flex h-11 items-center rounded-lg bg-[#2458dc] px-4 text-sm font-medium text-white" onClick={() => { setFormError(''); setAsk('APPROVED') }}>Approve verification</button>
         </div>
       ) : undefined}
     >
-      <Dialog open={ask !== ''} onOpenChange={(open) => !open && setAsk('')}>
+      <Dialog open={ask !== ''} onOpenChange={(open) => { if (!open) setAsk('') }}>
         <DialogContent>
-          <span className="mb-4 flex size-14 items-center justify-center rounded-2xl bg-[#edf3ff]"><FigmaIcon name="shield" /></span>
-          <DialogTitle>{ask === 'approve' ? `Approve verification for ${client?.displayName ?? 'this client'}?` : 'Request more information'}</DialogTitle>
+          <DialogTitle>{ask === 'APPROVED' ? `Approve verification for ${clientName || 'this client'}?` : 'Reject this verification'}</DialogTitle>
           <DialogDescription>
-            {ask === 'approve'
-              ? 'This desk does not store a separate KYC decision. The status on the client record stays as it is.'
-              : 'Information requests are not sent from this portal. Use the email on the client record.'}
+            {ask === 'APPROVED' ? 'Pending documents are marked approved on this account.' : 'A rejection needs a reason the client will see.'}
           </DialogDescription>
+          {ask === 'REJECTED' && (
+            <label className="mt-4 flex flex-col gap-2 text-sm font-medium">
+              Reason
+              <textarea className="min-h-24 rounded-lg border border-[#e3e8f0] px-3 py-2 font-normal" maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} />
+            </label>
+          )}
+          {formError && <p className="mt-3 text-sm text-[#896b24]" role="alert">{formError}</p>}
           <div className="mt-6 flex gap-3">
             <button type="button" className="h-11 rounded-lg border border-[#e3e8f0] px-4 text-sm font-medium text-[#2458dc]" onClick={() => setAsk('')}>Cancel</button>
-            <button type="button" className="h-11 flex-1 rounded-lg bg-[#2458dc] text-sm font-medium text-white" onClick={() => { setNote(ask === 'approve' ? 'No KYC decision was stored.' : `Ask ${client?.email ?? 'the client'} directly. No message was sent.`); setAsk('') }}>
-              {ask === 'approve' ? 'Approve verification' : 'Record the request'}
+            <button type="button" className="h-11 flex-1 rounded-lg bg-[#2458dc] text-sm font-medium text-white disabled:opacity-50" disabled={busy} onClick={() => void decide()}>
+              {busy ? 'Saving…' : ask === 'APPROVED' ? 'Approve verification' : 'Reject verification'}
             </button>
           </div>
         </DialogContent>
       </Dialog>
       <State loading={loading} error={error} />
-      {note && <p className="mb-6 rounded-xl border border-[#f3e7c3] bg-[#fbf4de] p-4 text-sm text-[#896b24]">{note}</p>}
-      {client && (
+      {notice && <p className="mb-6 rounded-xl border border-[#e3e8f0] bg-white p-4 text-sm text-[#16816b]" role="status">{notice}</p>}
+      {formError && !ask && <p className="mb-6 text-sm text-[#896b24]" role="alert">{formError}</p>}
+      {kyc && (
         <div className="grid gap-6">
           <section className="rounded-xl border border-[#f3e7c3] bg-[#fbf4de] p-6">
-            <h2 className="text-base font-semibold text-[#896b24]">{/active|verified/i.test(client.status) ? 'Verification recorded' : 'Verification ready for review'}</h2>
-            <p className="mt-2 text-sm text-[#896b24]">Supporting documents are not stored in a separate library. The status below is the record on the client.</p>
-          </section>
-          <section className="rounded-xl border border-[#e3e8f0] bg-white p-6">
-            <h2 className="font-display text-xl">Client verification details</h2>
-            <div className="mt-5 grid gap-6 md:grid-cols-2">
-              <Detail label="Legal name" value={client.displayName} />
-              <Detail label="Date of birth" value={client.dateOfBirth || 'Not recorded'} />
-              <Detail label="Email" value={client.email} />
-              <Detail label="Status" value={client.status} />
-              <Detail label="Account" value={client.accountId} />
-              <Detail label="Related activity" value={`${data.transactions.length} transactions · ${data.investments.length} investments`} />
-            </div>
+            <h2 className="text-base font-semibold text-[#896b24]">{status}</h2>
+            <p className="mt-2 text-sm text-[#896b24]">{kyc.reason || (kyc.pendingCount ? `${kyc.pendingCount} file${kyc.pendingCount === 1 ? '' : 's'} waiting for a decision.` : 'No pending files on this review.')}</p>
           </section>
           <section className="rounded-xl border border-[#e3e8f0] bg-white p-6">
             <h2 className="font-display text-xl">Supporting documents</h2>
-            <p className="mt-4 text-sm text-[#67758c]">No documents are stored on this review. Passport and address files are not invented for the sample layout.</p>
-            <Link to={`/admin/clients/${client.accountId}`} className="mt-4 inline-flex text-sm font-medium text-[#2458dc]">Open client record</Link>
+            {kyc.documents.length === 0 && <p className="mt-4 text-sm text-[#67758c]">No identity submission is recorded on this review.</p>}
+            <ul className="mt-4 divide-y divide-[#e3e8f0]">
+              {kyc.documents.map((item) => (
+                <li key={item.documentId} className="flex items-center justify-between gap-4 py-4 text-sm">
+                  <span>
+                    <span className="block font-medium text-[#101b3e]">{item.kindLabel}</span>
+                    <span className="text-[#67758c]">{item.fileName} · {kycStatusLabel(item.status)} · {recordedWhen(item.uploadedAt)}</span>
+                  </span>
+                  <button type="button" className="font-medium text-[#2458dc] disabled:opacity-50" disabled={downloading === item.documentId} onClick={() => void downloadFile(item.documentId, item.fileName)}>
+                    {downloading === item.documentId ? 'Downloading…' : 'Download'}
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <Link to={`/admin/clients/${encodeURIComponent(id)}`} className="mt-4 inline-flex text-sm font-medium text-[#2458dc]">Open client record</Link>
           </section>
           <section className="rounded-xl border border-[#e3e8f0] bg-white p-6">
             <h2 className="font-display text-xl">Review history</h2>
             <div className="mt-5">
-              <Trail when={client.status} title={/active|verified/i.test(client.status) ? 'Identity verified' : 'Review assigned'} body="No separate review timeline is stored. This is the status on the client record." />
+              <Trail when={recordedWhen(kyc.submittedAt)} title={kyc.submittedAt ? 'Submission received' : 'No submission'} body={kyc.decidedAt ? `${status} on ${recordedWhen(kyc.decidedAt)}.` : 'Waiting for a decision on the pending files.'} />
             </div>
           </section>
         </div>
@@ -237,52 +308,84 @@ export function AdminKycDetail() {
 }
 
 export function AdminDocuments() {
-  const [open, setOpen] = useState(false)
-  const [note, setNote] = useState('')
-  const [category, setCategory] = useState('Verification')
+  const clients = useLoad(useState(() => () => adminApi.clients())[0])
+  const [clientId, setClientId] = useState('')
+  const [documents, setDocuments] = useState<DocumentSummary[]>([])
+  const [loadedClient, setLoadedClient] = useState('')
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [busySlug, setBusySlug] = useState('')
+  const loadingDocs = Boolean(clientId) && loadedClient !== clientId
+  const shownDocuments = loadedClient === clientId ? documents : []
+  useEffect(() => {
+    if (!clientId) return
+    let live = true
+    adminApi.clientDocuments(clientId)
+      .then((rows) => { if (live) setDocuments(rows) })
+      .catch((cause: unknown) => { if (live) setError(cause instanceof Error ? cause.message : 'Unable to load documents.') })
+      .finally(() => { if (live) setLoadedClient(clientId) })
+    return () => { live = false }
+  }, [clientId])
+  async function download(slug: string, title: string) {
+    setBusySlug(slug)
+    setError('')
+    setNotice('')
+    try {
+      await api.downloadPdf(`/clients/${encodeURIComponent(clientId)}/documents/${encodeURIComponent(slug)}/pdf`, `${slug}.pdf`)
+      setNotice(`${title} downloaded.`)
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : 'Unable to download this PDF.')
+    } finally {
+      setBusySlug('')
+    }
+  }
   return (
-    <AdminShell crumb="Documents" title="Documents" subtitle="Manage client statements, verification files and product documents." actions={<button type="button" className="inline-flex h-11 items-center rounded-lg bg-[#2458dc] px-4 text-sm font-medium text-white" onClick={() => setOpen(true)}>Upload document</button>}>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent>
-          <DialogTitle>Upload document</DialogTitle>
-          <DialogDescription>Files are not accepted on this desk. Statements stay on each client record.</DialogDescription>
-          <label className="mt-5 flex flex-col gap-2 text-sm font-medium">Document category
-            <select className="h-11 rounded-lg border border-[#e3e8f0] px-3 font-normal" value={category} onChange={(event) => setCategory(event.target.value)}>
-              {['Verification', 'Statement', 'Product summary'].map((item) => <option key={item}>{item}</option>)}
-            </select>
-          </label>
-          <p className="mt-4 text-sm text-[#67758c]">Selected file: none. {category} documents are added by the account team.</p>
-          <div className="mt-6 flex gap-3">
-            <button type="button" className="h-11 rounded-lg border border-[#e3e8f0] px-4 text-sm font-medium text-[#2458dc]" onClick={() => setOpen(false)}>Cancel</button>
-            <button type="button" className="h-11 flex-1 rounded-lg bg-[#2458dc] text-sm font-medium text-white" onClick={() => { setNote('No file was stored.'); setOpen(false) }}>Close</button>
-          </div>
-        </DialogContent>
-      </Dialog>
-      {note && <p className="mb-6 text-sm text-[#67758c]">{note}</p>}
-      <div className="grid gap-6 lg:grid-cols-3">
-        <Metric label="Documents" value="0" caption="Stored across client accounts" />
-        <Metric label="Awaiting review" value="0" caption="Verification documents" />
-        <Metric label="Added this week" value="0" caption="Statements and supporting files" />
-      </div>
-      <section className="mt-6 rounded-xl border border-[#e3e8f0] bg-white p-6">
-        <h2 className="font-display text-xl">Document register</h2>
-        <p className="mt-4 text-sm text-[#67758c]">No documents are stored in a separate register. Open a client to see the statements prepared from their account.</p>
-        <Link to="/admin/clients" className="mt-4 inline-flex text-sm font-medium text-[#2458dc]">View clients</Link>
+    <AdminShell crumb="Documents" title="Documents" subtitle="Download the statements prepared from a client account. Verification files are uploaded by the client.">
+      <section className="rounded-xl border border-[#e3e8f0] bg-white p-6">
+        <h2 className="font-display text-xl">Client statements</h2>
+        <label className="mt-4 flex max-w-md flex-col gap-2 text-sm font-medium">
+          Client
+          <select className="h-11 rounded-lg border border-[#e3e8f0] px-3 font-normal" value={clientId} onChange={(event) => setClientId(event.target.value)}>
+            <option value="">Select a client</option>
+            {clients.data?.items.map((row) => <option key={row.accountId} value={row.accountId}>{row.displayName} · {row.accountId}</option>)}
+          </select>
+        </label>
+        {clients.loading && <p className="mt-4 text-sm text-[#67758c]">Loading clients…</p>}
+        {clients.error && <p className="mt-4 text-sm text-[#896b24]" role="alert">{clients.error}</p>}
+        {loadingDocs && <p className="mt-4 text-sm text-[#67758c]">Loading documents…</p>}
+        {notice && <p className="mt-4 text-sm text-[#16816b]" role="status">{notice}</p>}
+        {error && <p className="mt-4 text-sm text-[#896b24]" role="alert">{error}</p>}
+        {clientId && !loadingDocs && shownDocuments.length === 0 && !error && <p className="mt-4 text-sm text-[#67758c]">No statements are prepared for this client yet.</p>}
+        <ul className="mt-4 divide-y divide-[#e3e8f0]">
+          {shownDocuments.map((item) => (
+            <li key={item.slug} className="flex items-center justify-between gap-4 py-3 text-sm">
+              <span>
+                <span className="block font-medium">{item.title}</span>
+                <span className="text-xs text-[#67758c]">{item.subtitle} · {item.category}</span>
+              </span>
+              <button type="button" className="font-medium text-[#2458dc] disabled:opacity-50" disabled={busySlug === item.slug} onClick={() => void download(item.slug, item.title)}>
+                {busySlug === item.slug ? 'Preparing…' : 'Download PDF'}
+              </button>
+            </li>
+          ))}
+        </ul>
       </section>
     </AdminShell>
   )
 }
+
+const auditToday = new Date().toDateString()
 
 export function AdminAudit() {
   const load = useState(() => () => adminApi.audits())[0]
   const { data, error, loading } = useLoad(load)
   const [note, setNote] = useState('')
   const items = data?.items ?? []
-  const today = new Date().toDateString()
+  const today = auditToday
   const eventsToday = items.filter((row) => new Date(row.timestamp).toDateString() === today).length
   const actors = new Set(items.map((row) => row.actorId)).size
   return (
-    <AdminShell crumb="Audit logs" title="Audit logs" subtitle="A chronological record of changes, access and approvals." actions={<button type="button" className="inline-flex h-11 items-center rounded-lg border border-[#e3e8f0] bg-white px-4 text-sm font-medium text-[#2458dc]" onClick={() => setNote('The audit log is read only. The table on this page is the record.')}>Export audit log</button>}>
+    <AdminShell crumb="Audit logs" title="Audit logs" subtitle="A chronological record of changes, access and approvals." actions={<button type="button" className="inline-flex h-11 items-center rounded-lg bg-[#2458dc] px-4 text-sm font-medium text-white" onClick={() => setNote('The audit log is read only. The table on this page is the record.')}>Export audit log</button>}>
       {note && <p className="mb-6 text-sm text-[#67758c]">{note}</p>}
       <State loading={loading} error={error} />
       {data && (
@@ -373,12 +476,54 @@ export function AdminNotifications() {
 }
 
 export function AdminUsers() {
-  const load = useState(() => () => adminApi.clients())[0]
+  const { data: wealth } = useWealth()
+  const selfId = wealth?.account.accountId ?? ''
+  const load = useState(() => () => Promise.all([adminApi.clients(), adminApi.settings(), adminApi.admins()]))[0]
   const { data, error, loading } = useLoad(load)
   const [note, setNote] = useState('')
+  const [statusError, setStatusError] = useState('')
   const [open, setOpen] = useState(false)
   const [form, setForm] = useState({ name: '', email: '', role: 'Administrator' })
-  const rows = data?.items ?? []
+  const [statusById, setStatusById] = useState<Record<string, string>>({})
+  const [busyId, setBusyId] = useState('')
+  const [confirm, setConfirm] = useState<{ id: string; name: string; next: 'Active' | 'Suspended' } | null>(null)
+  const [passwordFor, setPasswordFor] = useState<ClientRow | null>(null)
+  const [ownMfa, setOwnMfa] = useState<MfaStatus | null>(null)
+  const rows = administratorDirectory(data?.[0].items ?? [], data?.[2] ?? [], data?.[1])
+  useEffect(() => {
+    let live = true
+    api.mfaStatus().then((next) => { if (live) setOwnMfa(next) }).catch(() => { if (live) setOwnMfa(null) })
+    return () => { live = false }
+  }, [])
+
+  function statusOf(row: ClientRow) {
+    return statusById[row.accountId] ?? row.status
+  }
+
+  function askStatus(row: ClientRow) {
+    const current = statusOf(row)
+    const next = current === 'Suspended' ? 'Active' : 'Suspended'
+    setStatusError('')
+    setConfirm({ id: row.accountId, name: row.displayName, next })
+  }
+
+  async function applyStatus() {
+    if (!confirm) return
+    const pending = confirm
+    setBusyId(pending.id)
+    setStatusError('')
+    try {
+      const updated = await adminApi.setClientStatus(pending.id, pending.next)
+      setStatusById((current) => ({ ...current, [pending.id]: updated.status }))
+      setConfirm(null)
+    } catch (cause) {
+      setStatusError(cause instanceof Error ? cause.message : 'Unable to update the account status.')
+      setConfirm(null)
+    } finally {
+      setBusyId('')
+    }
+  }
+
   return (
     <AdminShell crumb="User management" title="User management" subtitle="Manage team access, invitations and assigned roles." actions={<button type="button" className="inline-flex h-11 items-center rounded-lg bg-[#2458dc] px-4 text-sm font-medium text-white" onClick={() => setOpen(true)}>Invite user</button>}>
       <Dialog open={open} onOpenChange={setOpen}>
@@ -401,14 +546,38 @@ export function AdminUsers() {
           </div>
         </DialogContent>
       </Dialog>
+      <Dialog open={Boolean(confirm)} onOpenChange={(next) => { if (!next) setConfirm(null) }}>
+        <DialogContent>
+          <DialogTitle>{confirm?.next === 'Suspended' ? `Suspend ${confirm.name}` : `Activate ${confirm?.name ?? ''}`}</DialogTitle>
+          <DialogDescription>
+            {confirm?.next === 'Suspended'
+              ? 'They are signed out and cannot sign in until the account is active again.'
+              : 'They can sign in again.'}
+          </DialogDescription>
+          <p className="mt-4 text-sm">Are you sure you want to perform this action?</p>
+          <div className="mt-6 flex gap-3">
+            <button type="button" className="h-11 flex-1 rounded-lg bg-[#2458dc] text-sm font-medium text-white disabled:opacity-50" disabled={Boolean(busyId)} onClick={() => void applyStatus()}>Confirm</button>
+            <button type="button" className="h-11 rounded-lg border border-[#e3e8f0] px-4 text-sm font-medium text-[#2458dc]" onClick={() => setConfirm(null)}>Cancel</button>
+          </div>
+        </DialogContent>
+      </Dialog>
+      <AdminPasswordDialog
+        admin={passwordFor}
+        onClose={() => setPasswordFor(null)}
+        onSaved={(name) => {
+          setPasswordFor(null)
+          setNote(`${name}'s password was updated.`)
+        }}
+      />
       {note && <p className="mb-6 text-sm text-[#67758c]">{note}</p>}
+      {statusError && <p className="mb-6 text-sm text-[#896b24]" role="alert">{statusError}</p>}
       <State loading={loading} error={error} />
       {data && (
         <div className="grid gap-6">
           <div className="grid gap-6 lg:grid-cols-3">
             <Metric label="Active users" value={String(rows.length)} caption="Accounts on the current list" />
             <Metric label="Pending invitations" value="0" caption="Waiting for activation" />
-            <Metric label="MFA coverage" value="Not recorded" caption="This portal does not store MFA" />
+            <Metric label="Your authenticator" value={ownMfa ? (ownMfa.enrolled ? 'On' : 'Off') : '…'} caption="Other accounts are not listed with an authenticator status" />
           </div>
           <section className="overflow-x-auto rounded-xl border border-[#e3e8f0] bg-white p-6">
             <h2 className="font-display text-xl">Team members</h2>
@@ -416,16 +585,30 @@ export function AdminUsers() {
               <div className="grid grid-cols-6 bg-[#f5f7fb] py-3 text-[11px] font-medium text-[#67758c]">
                 {['NAME', 'EMAIL', 'ROLE', 'MFA', 'STATUS', 'ACTION'].map((label) => <span key={label} className="px-2">{label === 'ACTION' ? '' : label}</span>)}
               </div>
-              {rows.map((row) => (
-                <div key={row.accountId} className="grid grid-cols-6 items-center border-b border-[#e3e8f0] py-3 text-sm">
-                  <span>{row.displayName}</span>
-                  <span>{row.email}</span>
-                  <span>{row.role === 'ADMIN' ? 'Administrator' : 'Client'}</span>
-                  <span>Not recorded</span>
-                  <span className={statusClass(row.status)}>{row.status}</span>
-                  <Link to="/admin/roles" className="font-medium text-[#2458dc]">View role</Link>
-                </div>
-              ))}
+              {rows.map((row) => {
+                const status = statusOf(row)
+                const administrator = row.role === 'ADMIN'
+                return (
+                  <div key={row.accountId} className="grid grid-cols-6 items-center border-b border-[#e3e8f0] py-3 text-sm">
+                    <span>{row.displayName}</span>
+                    <span>{row.email}</span>
+                    <span>{administrator ? 'Administrator' : 'Client'}</span>
+                    <span>{row.accountId === selfId ? (ownMfa?.enrolled ? 'On' : ownMfa ? 'Off' : '…') : 'Not listed'}</span>
+                    <span className={statusClass(status)}>{status}</span>
+                    <span className="flex flex-col items-start gap-1">
+                      {administrator && (
+                        <button type="button" className="font-medium text-[#2458dc] disabled:opacity-50" disabled={busyId === row.accountId} onClick={() => askStatus(row)}>
+                          {status === 'Suspended' ? 'Activate' : 'Suspend'}
+                        </button>
+                      )}
+                      {administrator && row.accountId !== selfId && (
+                        <button type="button" className="font-medium text-[#2458dc]" onClick={() => { setStatusError(''); setPasswordFor(row) }}>Set password</button>
+                      )}
+                      <Link to="/admin/roles" className="font-medium text-[#2458dc]">View role</Link>
+                    </span>
+                  </div>
+                )
+              })}
             </div>
           </section>
           <section className="rounded-xl bg-[#edf3ff] p-6">
@@ -439,8 +622,109 @@ export function AdminUsers() {
   )
 }
 
+function passwordProblem(password: string, confirm: string, currentPassword: string): string {
+  if (password.length > 72) return 'Use a password of 72 characters or fewer.'
+  if (password.length < 8 || !/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/[0-9]|[^A-Za-z0-9]/.test(password)) {
+    return 'Use 8 or more characters with an uppercase letter, a lowercase letter, and a number or symbol.'
+  }
+  if (password !== confirm) return 'Enter the same password in both fields.'
+  if (!currentPassword) return 'Enter your password.'
+  return ''
+}
+
+function AdminPasswordDialog({
+  admin,
+  onClose,
+  onSaved,
+}: {
+  admin: ClientRow | null
+  onClose: () => void
+  onSaved: (name: string) => void
+}) {
+  const [password, setPassword] = useState('')
+  const [confirm, setConfirm] = useState('')
+  const [currentPassword, setCurrentPassword] = useState('')
+  const [error, setError] = useState('')
+  const [review, setReview] = useState(false)
+  const [busy, setBusy] = useState(false)
+
+  const adminId = admin?.accountId ?? ''
+  const [seenAdmin, setSeenAdmin] = useState(adminId)
+  if (seenAdmin !== adminId) {
+    setSeenAdmin(adminId)
+    setPassword('')
+    setConfirm('')
+    setCurrentPassword('')
+    setError('')
+    setReview(false)
+    setBusy(false)
+  }
+
+  async function submit() {
+    if (!admin) return
+    if (!review) {
+      const problem = passwordProblem(password, confirm, currentPassword)
+      setError(problem)
+      if (!problem) setReview(true)
+      return
+    }
+    setBusy(true)
+    setError('')
+    try {
+      await adminApi.setAdminPassword(admin.accountId, { password, currentPassword })
+      onSaved(admin.displayName)
+    } catch (cause) {
+      setReview(false)
+      setError(cause instanceof Error ? cause.message : 'Unable to update the password.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog open={Boolean(admin)} onOpenChange={(next) => { if (!next) onClose() }}>
+      <DialogContent>
+        <DialogTitle>Set password</DialogTitle>
+        <DialogDescription>
+          {review
+            ? `Set a new password for ${admin?.displayName}. They will use it to sign in. There is no email.`
+            : `Choose a password for ${admin?.displayName ?? 'this administrator'}. Enter your own password to confirm. There is no email.`}
+        </DialogDescription>
+        {!review && (
+          <form className="mt-5 grid gap-4" onSubmit={(event) => { event.preventDefault(); void submit() }}>
+            <label className="text-sm font-medium">New password
+              <input type="password" autoComplete="new-password" className="mt-2 h-11 w-full rounded-lg border border-[#e3e8f0] px-3 font-normal" value={password} onChange={(event) => setPassword(event.target.value)} />
+            </label>
+            <label className="text-sm font-medium">Confirm new password
+              <input type="password" autoComplete="new-password" className="mt-2 h-11 w-full rounded-lg border border-[#e3e8f0] px-3 font-normal" value={confirm} onChange={(event) => setConfirm(event.target.value)} />
+            </label>
+            <label className="text-sm font-medium">Your password
+              <input type="password" autoComplete="current-password" className="mt-2 h-11 w-full rounded-lg border border-[#e3e8f0] px-3 font-normal" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} />
+            </label>
+            {error && <p className="text-sm text-[#896b24]" role="alert">{error}</p>}
+            <div className="flex gap-3">
+              <button type="button" className="h-11 rounded-lg border border-[#e3e8f0] px-4 text-sm font-medium text-[#2458dc]" onClick={onClose}>Cancel</button>
+              <button type="submit" className="h-11 flex-1 rounded-lg bg-[#2458dc] text-sm font-medium text-white">Review</button>
+            </div>
+          </form>
+        )}
+        {review && (
+          <div className="mt-6">
+            <p className="text-sm">Are you sure you want to perform this action?</p>
+            {error && <p className="mt-3 text-sm text-[#896b24]" role="alert">{error}</p>}
+            <div className="mt-6 flex gap-3">
+              <button type="button" className="h-11 flex-1 rounded-lg bg-[#2458dc] text-sm font-medium text-white disabled:opacity-50" disabled={busy} onClick={() => void submit()}>{busy ? 'Saving…' : 'Confirm'}</button>
+              <button type="button" className="h-11 rounded-lg border border-[#e3e8f0] px-4 text-sm font-medium text-[#2458dc]" onClick={() => setReview(false)}>Back</button>
+            </div>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 function prettyStatus(status: string) {
-  const known: Record<string, string> = { PENDING: 'Pending', COMPLETED: 'Completed', FAILED: 'Failed', CANCELLED: 'Cancelled', REVERSED: 'Reversed' }
+  const known: Record<string, string> = { DRAFT: 'Draft', PENDING: 'Pending review', COMPLETED: 'Completed', FAILED: 'Failed', CANCELLED: 'Cancelled', REVERSED: 'Reversed' }
   return known[status] ?? status
 }
 
@@ -502,31 +786,39 @@ export function AdminTransactionDetail() {
 
   useEffect(() => {
     let live = true
-    setLoading(true)
-    setError('')
-    setMatches([])
     const query = clientFilter
       ? `&q=${encodeURIComponent(id)}&clientId=${encodeURIComponent(clientFilter)}`
       : `&q=${encodeURIComponent(id)}`
-    adminApi.transactions(query)
-      .then(async (page) => {
+    const openLedger = async () => {
+      let skip = 0
+      let shape: ListShape = 'array'
+      const collected: AdminTransaction[] = []
+      for (let pageNumber = 0; pageNumber < 20; pageNumber += 1) {
+        const page = await adminApi.transactions(query, skip, shape)
+        shape = page.shape
         const found = page.items.filter((item) => item.reference === id || item.transactionId === id)
         const chosen = clientFilter ? found.filter((item) => item.clientId === clientFilter) : found
+        collected.push(...chosen)
         if (!live) return
-        const unique = chosen.length === 1 && (clientFilter || page.total <= page.items.length)
-        if (!unique) {
-          setRow(null)
-          setClient(null)
-          setMatches(found)
-          if (chosen.length === 0) setError(page.total > page.items.length ? 'The reference search did not return every match.' : 'This transaction is not on the current records.')
-          return
-        }
-        const detail = await adminApi.client(chosen[0].clientId).catch(() => null)
+        const older = moreRecords(page.items.length, page.limit, page.skip, page.total)
+        if (collected.length > 1 || !older) break
+        skip += page.limit
+      }
+      if (!live) return
+      if (collected.length === 1) {
+        const detail = await adminApi.client(collected[0].clientId).catch(() => null)
         if (!live) return
-        setRow(chosen[0])
-        setMatches(chosen)
+        setRow(collected[0])
+        setMatches(collected)
         setClient(detail?.client ?? null)
-      })
+        return
+      }
+      setRow(null)
+      setClient(null)
+      setMatches(collected)
+      setError(collected.length === 0 ? 'This transaction is not on the current records.' : '')
+    }
+    openLedger()
       .catch((cause: unknown) => { if (live) setError(cause instanceof Error ? cause.message : 'Unable to load this transaction.') })
       .finally(() => { if (live) setLoading(false) })
     return () => { live = false }
@@ -575,7 +867,7 @@ export function AdminTransactionDetail() {
         </div>
       ) : row ? (
         <div className="flex flex-wrap gap-3">
-          {pending && <button type="button" className="inline-flex h-11 items-center rounded-lg border border-[#e3e8f0] bg-white px-4 text-sm font-medium text-[#2458dc] disabled:opacity-50" disabled={busy} onClick={() => void approve()}>Approve request</button>}
+          {pending && <button type="button" className="inline-flex h-11 items-center rounded-lg border border-[#e3e8f0] bg-white px-4 text-sm font-medium text-[#2458dc] disabled:opacity-50" disabled={busy} onClick={() => void approve()}>{busy ? 'Approving…' : 'Approve request'}</button>}
           <Link to={`/admin/clients/${encodeURIComponent(row.clientId)}`} className="inline-flex h-11 items-center rounded-lg bg-[#2458dc] px-4 text-sm font-medium text-white">View client</Link>
         </div>
       ) : undefined}
@@ -587,7 +879,7 @@ export function AdminTransactionDetail() {
           <DialogDescription>Transfer for {row?.clientName}. The cash balance after this approval would be {money(after)}. The linked bank account is not stored on this record.</DialogDescription>
           <div className="mt-6 flex gap-3">
             <button type="button" className="h-11 rounded-lg border border-[#e3e8f0] px-4 text-sm font-medium text-[#2458dc]" onClick={() => setConfirming(false)}>Cancel</button>
-            <button type="button" className="h-11 flex-1 rounded-lg bg-[#2458dc] text-sm font-medium text-white disabled:opacity-50" disabled={busy} onClick={() => { setConfirming(false); void approve() }}>Approve withdrawal</button>
+            <button type="button" className="h-11 flex-1 rounded-lg bg-[#2458dc] text-sm font-medium text-white disabled:opacity-50" disabled={busy} onClick={() => { setConfirming(false); void approve() }}>{busy ? 'Approving…' : 'Approve withdrawal'}</button>
           </div>
         </DialogContent>
       </Dialog>
@@ -709,7 +1001,6 @@ export function AdminAssetDetail() {
 
   useEffect(() => {
     let live = true
-    setLoading(true)
     Promise.all([adminApi.bonds(), adminApi.stocks(), adminApi.clients()])
       .then(([bonds, stocks, people]) => {
         if (!live) return
@@ -839,7 +1130,7 @@ export function AdminAssetDetail() {
             </div>
             <Link to="/admin/documents" className="inline-flex h-11 items-center rounded-lg border border-[#e3e8f0] bg-white px-4 text-sm font-medium text-[#2458dc]">View documents</Link>
           </section>
-          <p className="text-xs leading-[17px] text-[#67758c]">© 2026 Citi Prime Brokerage · Design concept · Sample data</p>
+          <p className="text-xs leading-[17px] text-[#67758c]">© 2026 Citi Prime Brokerage</p>
         </div>
       )}
     </AdminShell>
@@ -851,22 +1142,26 @@ export function AdminFundDetail() {
   const id = decodeURIComponent(clientId)
   const [client, setClient] = useState<ClientRow | null>(null)
   const [rows, setRows] = useState<AdminTransaction[]>([])
+  const [meta, setMeta] = useState<{ count: number; total: number | null; limit: number } | null>(null)
+  const [skip, setSkip] = useState(0)
+  const shape = useRef<ListShape>('array')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
     let live = true
-    setLoading(true)
-    Promise.all([adminApi.client(id), adminApi.transactions(`&clientId=${encodeURIComponent(id)}&limit=100`)])
+    Promise.all([adminApi.client(id), adminApi.transactions(`&clientId=${encodeURIComponent(id)}`, skip, shape.current)])
       .then(([detail, page]) => {
         if (!live) return
+        shape.current = page.shape
         setClient(detail.client)
         setRows(page.items.filter((row) => row.clientId === id && /deposit|withdraw/i.test(row.type)))
+        setMeta({ count: page.items.length, total: page.total, limit: page.limit })
       })
       .catch((cause: unknown) => { if (live) setError(cause instanceof Error ? cause.message : 'Unable to load this cash account.') })
       .finally(() => { if (live) setLoading(false) })
     return () => { live = false }
-  }, [id])
+  }, [id, skip])
 
   const cash = client?.summary.availableCash ?? client?.availableCash ?? 0
   const pendingIn = rows.filter((row) => /deposit/i.test(row.type) && row.status === 'PENDING')
@@ -919,111 +1214,11 @@ export function AdminFundDetail() {
                 </div>
               ))}
             </div>
+            <RecordPager skip={skip} limit={meta?.limit ?? LIST_LIMIT} count={meta?.count ?? 0} total={meta?.total ?? null} onSkip={setSkip} />
           </section>
-          <p className="text-xs leading-[17px] text-[#67758c]">© 2026 Citi Prime Brokerage · Design concept · Sample data</p>
+          <p className="text-xs leading-[17px] text-[#67758c]">© 2026 Citi Prime Brokerage</p>
         </div>
       )}
-    </AdminShell>
-  )
-}
-
-export function AdminAllocation() {
-  const { data } = useWealth()
-  const clients = useLoad(useState(() => () => adminApi.clients())[0])
-  const [form, setForm] = useState({ clientId: '', name: '', type: 'Fixed income', amount: '' })
-  const [error, setError] = useState('')
-  const [done, setDone] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [confirming, setConfirming] = useState(false)
-  const client = clients.data?.items.find((row) => row.accountId === form.clientId)
-  const amount = Number(form.amount) || 0
-  const cash = client?.summary.availableCash ?? client?.availableCash ?? 0
-
-  function ask(event: FormEvent) {
-    event.preventDefault()
-    if (!client || !form.name.trim() || !(amount > 0)) {
-      setError('Choose a client, name the asset, and enter an amount greater than zero.')
-      return
-    }
-    setError('')
-    setConfirming(true)
-  }
-
-  async function submit() {
-    if (!client) return
-    setBusy(true)
-    setError('')
-    setConfirming(false)
-    try {
-      const created = await adminApi.createInvestment({ clientId: form.clientId, name: form.name.trim(), type: form.type, amount, currency: 'GBP', status: 'Pending' })
-      setDone(created.investmentId)
-    } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : 'Unable to record this allocation.')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <AdminShell crumb="Investment allocation" title="Investment allocation" subtitle="Prepare a client allocation and review the funding source." back={{ to: '/admin/investments', label: '←  Back to investments' }} actions={<button form="allocation" type="submit" className="inline-flex h-11 items-center rounded-lg bg-[#2458dc] px-4 text-sm font-medium text-white disabled:opacity-50" disabled={busy}>{done ? 'Recorded' : 'Review allocation'}</button>}>
-      <Dialog open={confirming} onOpenChange={setConfirming}>
-        <DialogContent>
-          <span className="mb-4 flex size-14 items-center justify-center rounded-2xl bg-[#edf3ff]"><FigmaIcon name="shield" /></span>
-          <DialogTitle>Record {money(amount)} allocation?</DialogTitle>
-          <DialogDescription>{form.name} for {client?.displayName}. Cash stays unchanged until a purchase is recorded.</DialogDescription>
-          <div className="mt-6 flex gap-3">
-            <button type="button" className="h-11 rounded-lg border border-[#e3e8f0] px-4 text-sm font-medium text-[#2458dc]" onClick={() => setConfirming(false)}>Cancel</button>
-            <button type="button" className="h-11 flex-1 rounded-lg bg-[#2458dc] text-sm font-medium text-white disabled:opacity-50" disabled={busy} onClick={() => void submit()}>Record allocation</button>
-          </div>
-        </DialogContent>
-      </Dialog>
-      <form id="allocation" className="grid gap-6" onSubmit={ask}>
-        <section className="rounded-xl border border-[#f3e7c3] bg-[#fbf4de] p-6">
-          <h2 className="text-base font-semibold text-[#896b24]">Draft allocation</h2>
-          <p className="mt-2 text-sm text-[#896b24]">Review the amount, asset terms and available balance before submitting. Recording an allocation does not move cash.</p>
-        </section>
-        <section className="rounded-xl border border-[#e3e8f0] bg-white p-6">
-          <div className="grid gap-4 md:grid-cols-2">
-            <label className="text-sm font-medium text-[#1b2846]">Client
-              <select className="mt-2 h-11 w-full rounded-lg border border-[#e3e8f0] px-3 font-normal" value={form.clientId} onChange={(event) => setForm({ ...form, clientId: event.target.value })} required>
-                <option value="">Select a client</option>
-                {clients.data?.items.map((row) => <option key={row.accountId} value={row.accountId}>{row.displayName} · {row.accountId}</option>)}
-              </select>
-            </label>
-            <label className="text-sm font-medium text-[#1b2846]">Asset
-              <input className="mt-2 h-11 w-full rounded-lg border border-[#e3e8f0] px-3 font-normal" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required />
-            </label>
-            <label className="text-sm font-medium text-[#1b2846]">Allocation amount (GBP)
-              <input className="mt-2 h-11 w-full rounded-lg border border-[#e3e8f0] px-3 font-normal" inputMode="decimal" value={form.amount} onChange={(event) => setForm({ ...form, amount: event.target.value })} required />
-            </label>
-            <label className="text-sm font-medium text-[#1b2846]">Instruction type
-              <input className="mt-2 h-11 w-full rounded-lg border border-[#e3e8f0] px-3 font-normal" value={form.type} onChange={(event) => setForm({ ...form, type: event.target.value })} />
-            </label>
-          </div>
-          {error && <p className="mt-4 text-sm text-[#896b24]">{error}</p>}
-          {done && <p className="mt-4 text-sm text-[#16816b]">Allocation {done} is pending on the investment register.</p>}
-        </section>
-        <div className="grid gap-6 lg:grid-cols-3">
-          <Metric label="Available cash" value={money(cash)} caption="Before allocation" />
-          <Metric label="Allocation amount" value={money(amount)} caption={form.name || 'Asset'} />
-          <Metric label="Cash after allocation" value={money(cash)} caption="Cash stays unchanged until a purchase is recorded" />
-        </div>
-        <section className="rounded-xl border border-[#e3e8f0] bg-white p-6">
-          <div className="grid gap-6 md:grid-cols-2">
-            <Detail label="Funding account" value={client ? `GBP cash · •••• ${client.accountId.slice(-4)}` : 'Select a client'} />
-            <Detail label="Settlement currency" value="GBP" />
-            <Detail label="Submitted by" value={data?.account.displayName || 'Administrator'} />
-            <Detail label="Approval policy" value="Pending until a reviewer updates the status" />
-          </div>
-        </section>
-        <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl bg-[#edf3ff] p-6">
-          <div>
-            <h2 className="text-base font-semibold text-[#101b3e]">Before you submit</h2>
-            <p className="mt-2 max-w-xl text-sm text-[#67758c]">Confirm that the client instruction and product documents are attached to the allocation record.</p>
-          </div>
-          <Link to="/admin/documents" className="text-sm font-medium text-[#2458dc]">View supporting documents</Link>
-        </section>
-      </form>
     </AdminShell>
   )
 }
@@ -1042,16 +1237,37 @@ export function AdminInvestmentDetail() {
 
   useEffect(() => {
     let live = true
-    setLoading(true)
-    adminApi.investments()
-      .then(async (page) => {
-        const match = page.items.find((item) => item.investmentId === investmentId)
-        if (!match) throw new Error('This investment is not in the latest 100 records.')
-        const detail = await adminApi.client(match.clientId).catch(() => null)
+    const show = async (match: AdminInvestment) => {
+      const detail = await adminApi.client(match.clientId).catch(() => null)
+      if (!live) return
+      setRow(match)
+      setStatus(match.status)
+      setClient(detail?.client ?? null)
+    }
+    adminApi.investment(investmentId)
+      .then((match) => show(match))
+      .catch(async (cause: unknown) => {
         if (!live) return
-        setRow(match)
-        setStatus(match.status)
-        setClient(detail?.client ?? null)
+        if (cause instanceof ApiError && routeMissing(cause.status, cause.message)) {
+          let skip = 0
+          let shape: ListShape = 'array'
+          for (let pageNumber = 0; pageNumber < 20; pageNumber += 1) {
+            const page = await adminApi.investments('', skip, shape)
+            shape = page.shape
+            const match = page.items.find((item) => item.investmentId === investmentId || item.key === investmentId)
+            if (match) {
+              await show(match)
+              return
+            }
+            if (!moreRecords(page.items.length, page.limit, page.skip, page.total)) break
+            skip += page.limit
+          }
+          if (!live) return
+          setError('This investment is not on the current records.')
+          return
+        }
+        if (!live) return
+        setError(cause instanceof Error ? cause.message : 'Unable to load this investment.')
       })
       .catch((cause: unknown) => { if (live) setError(cause instanceof Error ? cause.message : 'Unable to load this investment.') })
       .finally(() => { if (live) setLoading(false) })

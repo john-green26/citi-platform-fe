@@ -1,35 +1,51 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { PerformanceChart } from '@/components/Charts'
+import { barPaintPercent } from '@/lib/charts'
 import { AdminShell } from '@/components/AdminShell'
 import { FigmaIcon } from '@/components/FigmaIcon'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
+import { RecordPager } from '@/components/RecordPager'
 import { adminApi, type AdminTransaction, type Bond, type ClientRow, type Summary } from '@/lib/admin'
+import { MfaPanel } from '@/components/MfaPanel'
+import { AccountAlert } from '@/components/AccountAlert'
 import { ApiError } from '@/lib/api'
 import { money } from '@/lib/format'
-import { quantityLabel, transactionPath, transactionUpdateBody } from '@/lib/portal'
+import { bondPurchaseAmount, clientCreateBody, clientCreateNotice, downloadTextFile, LIST_LIMIT, quantityLabel, statusLabel, transactionPath, transactionUpdateBody, typeLabel, type ListShape } from '@/lib/portal'
 
 type Confirm = { title: string; detail: string; run: () => Promise<void> }
 
 function useResource<T>(load: () => Promise<T>, key: string) {
   const loadRef = useRef(load)
-  loadRef.current = load
   const [data, setData] = useState<T | null>(null)
   const [error, setError] = useState('')
-  const [loading, setLoading] = useState(true)
+  const [errorKey, setErrorKey] = useState('')
+  const [loadedKey, setLoadedKey] = useState('')
   const [tick, setTick] = useState(0)
+  const requestKey = `${key}:${tick}`
+  useEffect(() => {
+    loadRef.current = load
+  })
   useEffect(() => {
     let live = true
-    setLoading(true)
-    setError('')
     loadRef.current()
-      .then((next) => { if (live) setData(next) })
-      .catch((cause: unknown) => { if (live) setError(cause instanceof Error ? cause.message : 'Unable to load this page.') })
-      .finally(() => { if (live) setLoading(false) })
+      .then((next) => {
+        if (!live) return
+        setData(next)
+        setError('')
+        setLoadedKey(requestKey)
+      })
+      .catch((cause: unknown) => {
+        if (!live) return
+        setError(cause instanceof Error ? cause.message : 'Unable to load this page.')
+        setErrorKey(requestKey)
+        setLoadedKey(requestKey)
+      })
     return () => { live = false }
-  }, [key, tick])
-  return { data, error, loading, reload: () => setTick((value) => value + 1) }
+  }, [requestKey])
+  const visibleError = errorKey === requestKey ? error : ''
+  return { data, error: visibleError, loading: loadedKey !== requestKey && !visibleError, reload: () => setTick((value) => value + 1) }
 }
 
 function Panel({ loading, error, empty, children }: { loading: boolean; error: string; empty?: boolean; children: ReactNode }) {
@@ -109,9 +125,9 @@ export function AdminHome() {
                 {data.pendingActions.map((row) => (
                   <div key={row.transactionId} className="grid grid-cols-5 items-center border-b border-[#e3e8f0] py-3 text-xs">
                     <span className="px-3">{row.clientName}</span>
-                    <span className="px-3">{row.type} · {money(row.amount)}</span>
+                    <span className="px-3">{typeLabel(row.type)} · {money(row.amount)}</span>
                     <span className="px-3">{row.dateLabel}</span>
-                    <span className="px-3">{row.status}</span>
+                    <span className="px-3">{statusLabel(row.status)}</span>
                     <Link className="px-3 font-medium text-[#2458dc]" to={`/admin/clients/${row.clientId}`}>Review</Link>
                   </div>
                 ))}
@@ -125,10 +141,10 @@ export function AdminHome() {
               </div>
             </section>
             <div className="mt-6 grid gap-6 xl:grid-cols-2">
-              <List title="Recent transactions" rows={data.recentTransactions.map((row) => `${row.clientName} · ${row.type} · ${money(row.amount, true)}`)} />
+              <List title="Recent transactions" rows={data.recentTransactions.map((row) => `${row.clientName} · ${typeLabel(row.type)} · ${money(row.amount, true)}`)} />
               <List title="Recent clients" rows={data.recentClients.map((row) => `${row.displayName} · ${row.email}`)} />
-              <List title="Recent investments" rows={data.recentInvestments.map((row) => `${row.name} · ${money(row.amount)}`)} />
-              <List title="Pending actions" rows={data.pendingActions.map((row) => `${row.reference} · ${row.clientName} · ${row.status}`)} />
+              <List title="Recent investments" rows={data.recentInvestments.filter((row) => row.amount > 0).map((row) => `${row.name} · ${money(row.amount)}`)} />
+              <List title="Pending actions" rows={data.pendingActions.map((row) => `${row.reference} · ${row.clientName} · ${statusLabel(row.status)}`)} />
             </div>
           </>
         )}
@@ -138,6 +154,7 @@ export function AdminHome() {
 }
 
 function Bar({ label, value, share }: { label: string; value: number; share: number }) {
+  const width = barPaintPercent(value, share)
   return (
     <div>
       <div className="flex items-center justify-between text-sm">
@@ -145,7 +162,7 @@ function Bar({ label, value, share }: { label: string; value: number; share: num
         <span className="text-[#67758c]">{money(value)} · {Math.round(share * 100)}%</span>
       </div>
       <div className="mt-2 h-2 rounded-full bg-[#edf3ff]">
-        <div className="h-2 rounded-full bg-[#2458dc]" style={{ width: `${Math.max(4, Math.round(share * 100))}%` }} />
+        {width > 0 && <div className="h-2 rounded-full bg-[#2458dc]" style={{ width: `${width}%` }} />}
       </div>
     </div>
   )
@@ -177,18 +194,20 @@ export function AdminClients() {
   function ask(event: FormEvent) {
     event.preventDefault()
     setFormError('')
-    if (form.password !== form.confirm) {
-      setFormError('Enter the same password in both fields.')
+    const ready = clientCreateBody(form)
+    if (!ready.ok) {
+      setFormError(ready.message)
       return
     }
     setConfirm({
       title: 'Create client account',
-      detail: `${form.name.trim()} · ${form.email.trim()}`,
+      detail: `${ready.body.name} · ${ready.body.email}`,
       run: async () => {
         setBusy(true)
         try {
-          await adminApi.createClient({ name: form.name.trim(), email: form.email.trim(), password: form.password })
-          setNotice(`${form.name.trim()} can sign in with the email and password you entered.`)
+          const created = await adminApi.createClient(ready.body)
+          setFormError('')
+          setNotice(clientCreateNotice(created.emailSent))
           setForm({ name: '', email: '', password: '', confirm: '' })
           setConfirm(null)
           reload()
@@ -222,10 +241,10 @@ export function AdminClients() {
       <form id="create-client" className="grid gap-3 rounded-xl border border-[#e3e8f0] bg-white p-6 md:grid-cols-2" onSubmit={ask}>
         <Field label="Full name"><input className={inputClass} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required /></Field>
         <Field label="Email"><input type="email" className={inputClass} value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} required /></Field>
-        <Field label="Temporary password"><input type="password" className={inputClass} value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} required minLength={8} /></Field>
-        <Field label="Confirm password"><input type="password" className={inputClass} value={form.confirm} onChange={(event) => setForm({ ...form, confirm: event.target.value })} required minLength={8} /></Field>
+        <Field label="Temporary password"><input type="password" className={inputClass} value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} autoComplete="new-password" /></Field>
+        <Field label="Confirm password"><input type="password" className={inputClass} value={form.confirm} onChange={(event) => setForm({ ...form, confirm: event.target.value })} autoComplete="new-password" /></Field>
         {formError && <p className="text-sm text-[#896b24] md:col-span-2">{formError}</p>}
-        {notice && <p className="text-sm text-[#16816b] md:col-span-2">{notice}</p>}
+        {notice && <p className="text-sm text-[#16816b] md:col-span-2" role="status">{notice}</p>}
         <Button className="md:col-span-2 md:w-fit">Create client</Button>
       </form>
       <form className="mt-6 flex gap-3" onSubmit={(event) => { event.preventDefault(); setQuery(q.trim()) }}>
@@ -262,8 +281,24 @@ export function AdminClient() {
   const [confirm, setConfirm] = useState<Confirm | null>(null)
   const [busy, setBusy] = useState(false)
   const [statusError, setStatusError] = useState('')
+  const [mfaNote, setMfaNote] = useState('')
   const client = data?.client
   const nextStatus = client?.status === 'Suspended' ? 'Active' : 'Suspended'
+
+  async function clearMfa() {
+    if (!client) return
+    setBusy(true)
+    setStatusError('')
+    setMfaNote('')
+    try {
+      const result = await adminApi.resetClientMfa(client.accountId)
+      setMfaNote(result.enrolled ? 'The authenticator is still on.' : 'The authenticator was cleared.')
+    } catch (cause) {
+      setStatusError(cause instanceof ApiError ? cause.message : 'Unable to clear the authenticator.')
+    } finally {
+      setBusy(false)
+    }
+  }
 
   function askStatus() {
     if (!client) return
@@ -294,9 +329,11 @@ export function AdminClient() {
       <div className="flex flex-wrap gap-3">
         <button type="button" className="inline-flex h-11 items-center rounded-lg border border-[#e3e8f0] bg-white px-4 text-sm font-medium text-[#2458dc] disabled:opacity-50" disabled={busy} onClick={askStatus}>{nextStatus === 'Suspended' ? 'Suspend account' : 'Activate account'}</button>
         <Link to={`/admin/kyc/${client.accountId}`} className="inline-flex h-11 items-center rounded-lg border border-[#e3e8f0] bg-white px-4 text-sm font-medium text-[#2458dc]">Review KYC</Link>
+        <button type="button" className="inline-flex h-11 items-center rounded-lg border border-[#e3e8f0] bg-white px-4 text-sm font-medium text-[#2458dc] disabled:opacity-50" disabled={busy} onClick={() => void clearMfa()}>Clear authenticator</button>
         <Link to={`/admin/funds/${encodeURIComponent(client.accountId)}`} className="inline-flex h-11 items-center rounded-lg bg-[#2458dc] px-4 text-sm font-medium text-white">View cash account</Link>
       </div>
     ) : undefined}>
+      {mfaNote && <p className="mb-4 text-sm text-[#16816b]" role="status">{mfaNote}</p>}
       {statusError && <p className="mb-4 text-sm text-[#896b24]" role="alert">{statusError}</p>}
       <Panel loading={loading} error={error}>
         {data && (
@@ -306,7 +343,7 @@ export function AdminClient() {
                 ['Portfolio value', money(data.client.summary.currentBalance), 'Across this client account'],
                 ['Invested value', money(data.client.summary.activelyInvested), 'Recorded investment positions'],
                 ['Cash balance', money(data.client.availableCash), 'GBP cash account'],
-                ['KYC status', data.client.status, 'Recorded on the client'],
+                ['Account status', data.client.status, 'Recorded on the client'],
               ].map(([label, value, note]) => (
                 <section key={label} className="rounded-xl border border-[#e3e8f0] bg-white p-6">
                   <p className="text-sm font-medium">{label}</p>
@@ -363,7 +400,13 @@ const TYPES = ['DEPOSIT', 'WITHDRAWAL', 'INVESTMENT_PURCHASE', 'INVESTMENT_SALE'
 
 export function AdminTransactions() {
   const [status, setStatus] = useState('')
-  const { data, error, loading, reload } = useResource(() => adminApi.transactions(status ? `&status=${status}` : ''), status || 'all')
+  const [skip, setSkip] = useState(0)
+  const shape = useRef<ListShape>('array')
+  const { data, error, loading, reload } = useResource(async () => {
+    const list = await adminApi.transactions(status ? `&status=${status}` : '', skip, shape.current)
+    shape.current = list.shape
+    return list
+  }, `${status || 'all'}-${skip}`)
   const clients = useResource(() => adminApi.clients(), 'clients')
   const stocks = useResource(() => adminApi.stocks(), 'txn-stocks')
   const bonds = useResource(() => adminApi.bonds(), 'txn-bonds')
@@ -376,6 +419,14 @@ export function AdminTransactions() {
   const stockMove = form.type === 'INVESTMENT_PURCHASE' || form.type === 'INVESTMENT_SALE'
   const bondMove = form.type === 'BOND_PURCHASE' || form.type === 'BOND_MATURITY'
   const selectedStock = stocks.data?.items.find((row) => row.stockId === form.stockId)
+  const selectedBond = bonds.data?.items.find((row) => row.bondId === form.bondId)
+
+  function withBondAmount<T extends { type: string; bondId: string; units: string; amount: string }>(next: T): T {
+    if (next.type !== 'BOND_PURCHASE' && next.type !== 'BOND_MATURITY') return next
+    const face = bonds.data?.items.find((row) => row.bondId === next.bondId)?.faceValue
+    const amount = bondPurchaseAmount(next.units, face)
+    return amount == null ? next : { ...next, amount }
+  }
 
   function ask(event: FormEvent) {
     event.preventDefault()
@@ -426,7 +477,22 @@ export function AdminTransactions() {
   }
 
   return (
-    <AdminShell title="Transactions" subtitle="Record a movement against a client. The balance changes only with the transaction and its audit row.">
+    <AdminShell title="Transactions" subtitle="Record a movement against a client. The balance changes only with the transaction and its audit row." actions={
+      <button
+        type="button"
+        className="inline-flex h-11 items-center rounded-lg bg-[#2458dc] px-4 text-sm font-medium text-white"
+        onClick={() => {
+          const lines = (data?.items ?? []).map((row) => `${row.dateLabel}\t${row.clientName}\t${row.type}\t${row.amount.toFixed(2)}\t${row.status}\t${row.reference}`)
+          downloadTextFile({
+            filename: 'transactions.txt',
+            mime: 'text/plain;charset=utf-8',
+            body: ['Date\tClient\tType\tAmount\tStatus\tReference', ...lines, 'Text export of the rows on this page. This is not a PDF.'].join('\n'),
+          })
+        }}
+      >
+        Export transactions
+      </button>
+    }>
       <form className="grid gap-3 rounded-xl border border-[#e3e8f0] bg-white p-6 md:grid-cols-2" onSubmit={ask}>
         <Field label="Client">
           <select className={inputClass} value={form.clientId} onChange={(event) => setForm({ ...form, clientId: event.target.value })} required>
@@ -435,14 +501,14 @@ export function AdminTransactions() {
           </select>
         </Field>
         <Field label="Type">
-          <select className={inputClass} value={form.type} onChange={(event) => setForm({ ...form, type: event.target.value })}>
+          <select className={inputClass} value={form.type} onChange={(event) => setForm(withBondAmount({ ...form, type: event.target.value }))}>
             {TYPES.map((type) => <option key={type}>{type}</option>)}
           </select>
         </Field>
         <Field label="Amount (GBP)"><input className={inputClass} inputMode="decimal" value={form.amount} onChange={(event) => setForm({ ...form, amount: event.target.value })} required /></Field>
         <Field label="Status">
           <select className={inputClass} value={form.status} onChange={(event) => setForm({ ...form, status: event.target.value })}>
-            {['PENDING', 'COMPLETED', 'FAILED', 'CANCELLED'].map((item) => <option key={item}>{item}</option>)}
+            {['DRAFT', 'PENDING', 'COMPLETED', 'FAILED', 'CANCELLED'].map((item) => <option key={item} value={item}>{statusLabel(item)}</option>)}
           </select>
         </Field>
         {form.type === 'ADJUSTMENT' && (
@@ -469,20 +535,21 @@ export function AdminTransactions() {
         {bondMove && (
           <>
             <Field label="Bond">
-              <select className={inputClass} value={form.bondId} onChange={(event) => setForm({ ...form, bondId: event.target.value })} required>
+              <select className={inputClass} value={form.bondId} onChange={(event) => setForm(withBondAmount({ ...form, bondId: event.target.value }))} required>
                 <option value="">Select a bond</option>
                 {bonds.data?.items.map((row) => <option key={row.bondId} value={row.bondId}>{row.code} · {row.name}</option>)}
               </select>
             </Field>
-            <Field label="Units"><input className={inputClass} inputMode="decimal" value={form.units} onChange={(event) => setForm({ ...form, units: event.target.value })} required /></Field>
+            <Field label="Units"><input className={inputClass} inputMode="decimal" value={form.units} onChange={(event) => setForm(withBondAmount({ ...form, units: event.target.value }))} required /></Field>
+            {selectedBond && <p className="text-sm text-[#67758c] md:col-span-2">Face value {money(selectedBond.faceValue)} per unit</p>}
           </>
         )}
-        {formError && <p className="text-sm text-[#896b24] md:col-span-2" role="alert">{formError}</p>}
+        {formError && <div className="md:col-span-2"><AccountAlert message={formError} /></div>}
         <Button className="md:w-fit" disabled={busy || Boolean(confirm)}>Record transaction</Button>
       </form>
       <div className="mt-6 flex flex-wrap gap-2">
-        {['', 'PENDING', 'COMPLETED', 'FAILED', 'REVERSED'].map((item) => (
-          <button key={item || 'all'} type="button" className={`rounded-lg px-3 py-2 text-sm ${status === item ? 'bg-[#edf3ff] text-[#2458dc]' : 'bg-white text-[#67758c]'}`} onClick={() => setStatus(item)}>{item || 'All'}</button>
+        {['', 'DRAFT', 'PENDING', 'COMPLETED', 'FAILED', 'CANCELLED', 'REVERSED'].map((item) => (
+          <button key={item || 'all'} type="button" className={`rounded-lg px-3 py-2 text-sm ${status === item ? 'bg-[#edf3ff] text-[#2458dc]' : 'bg-white text-[#67758c]'}`} onClick={() => { setStatus(item); setSkip(0) }}>{item ? statusLabel(item) : 'All'}</button>
         ))}
       </div>
       <TxnTable rows={data?.items ?? []} loading={loading} error={error} onStatus={async (row, next) => {
@@ -511,6 +578,7 @@ export function AdminTransactions() {
           },
         })
       }} />
+      <RecordPager skip={skip} limit={data?.limit ?? LIST_LIMIT} count={data?.items.length ?? 0} total={data?.total ?? null} onSkip={setSkip} />
       {statusError && <p className="mt-3 text-sm text-[#896b24]" role="alert">{statusError}</p>}
       <ConfirmDialog confirm={confirm} busy={busy} onClose={() => setConfirm(null)} />
     </AdminShell>
@@ -526,12 +594,12 @@ function TxnTable({ rows, loading, error, onStatus }: { rows: AdminTransaction[]
           <tbody>
             {rows.map((row) => (
               <tr key={`${row.transactionId}-${row.clientId}`} className="border-t border-[#e3e8f0]">
-                <td className="px-4 py-3">{row.type}<p className="text-xs text-[#67758c]">{row.reference} · {row.dateLabel}</p><Link to={transactionPath(row.reference, row.clientId)} className="text-xs font-medium text-[#2458dc]">Review</Link></td>
+                <td className="px-4 py-3">{typeLabel(row.type)}<p className="text-xs text-[#67758c]">{row.reference} · {row.dateLabel}</p><Link to={transactionPath(row.reference, row.clientId)} className="text-xs font-medium text-[#2458dc]">Review</Link></td>
                 <td className="px-4 py-3">{row.clientName}</td>
                 <td className="px-4 py-3">{money(row.amount, true)}</td>
                 <td className="px-4 py-3">
                   <select className="h-9 rounded-lg border border-[#e3e8f0] px-2" value={row.status} onChange={(event) => onStatus(row, event.target.value)}>
-                    {['PENDING', 'COMPLETED', 'FAILED', 'CANCELLED', 'REVERSED'].map((item) => <option key={item}>{item}</option>)}
+                    {['DRAFT', 'PENDING', 'COMPLETED', 'FAILED', 'CANCELLED', 'REVERSED'].map((item) => <option key={item} value={item}>{statusLabel(item)}</option>)}
                   </select>
                 </td>
               </tr>
@@ -544,7 +612,13 @@ function TxnTable({ rows, loading, error, onStatus }: { rows: AdminTransaction[]
 }
 
 export function AdminInvestments() {
-  const { data, error, loading } = useResource(() => adminApi.investments(), 'investments')
+  const [skip, setSkip] = useState(0)
+  const shape = useRef<ListShape>('array')
+  const { data, error, loading } = useResource(async () => {
+    const list = await adminApi.investments('', skip, shape.current)
+    shape.current = list.shape
+    return list
+  }, `investments-${skip}`)
   const clients = useResource(() => adminApi.clients(), 'clients')
   const rows = data?.items ?? []
   const names = new Map(clients.data?.items.map((row) => [row.accountId, row.displayName]) ?? [])
@@ -552,7 +626,7 @@ export function AdminInvestments() {
   const active = rows.filter((row) => /active/i.test(row.status)).length
   const pending = rows.filter((row) => /pending/i.test(row.status)).length
   return (
-    <AdminShell crumb="Investments" title="Investments" subtitle="Monitor client holdings and manage investment allocations." actions={<Link to="/admin/investments/allocate" className="inline-flex h-11 items-center rounded-lg bg-[#2458dc] px-4 text-sm font-medium text-white">Allocate investment</Link>}>
+    <AdminShell crumb="Investments" title="Investments" subtitle="Monitor client holdings. Assign bonds and stocks from Transactions.">
       <div className="grid gap-6 lg:grid-cols-3">
         <MetricCard label="Invested capital" value={money(invested)} caption="Across the current list" />
         <MetricCard label="Active investments" value={String(active)} caption="All client accounts" />
@@ -577,13 +651,7 @@ export function AdminInvestments() {
             </tbody>
           </table>
         </Panel>
-      </section>
-      <section className="mt-6 flex flex-wrap items-center justify-between gap-6 rounded-xl bg-[#edf3ff] p-6">
-        <div className="max-w-3xl">
-          <h2 className="text-base leading-[22px] font-semibold text-[#101b3e]">Allocation workflow</h2>
-          <p className="mt-2 text-sm leading-5 text-[#67758c]">Choose a client and asset, review available cash, then submit an allocation for approval.</p>
-        </div>
-        <Link to="/admin/investments/allocate" className="inline-flex h-11 items-center rounded-lg border border-[#e3e8f0] bg-white px-4 text-sm font-medium text-[#2458dc]">New allocation</Link>
+        <RecordPager skip={skip} limit={data?.limit ?? LIST_LIMIT} count={rows.length} total={data?.total ?? null} onSkip={setSkip} />
       </section>
     </AdminShell>
   )
@@ -741,12 +809,19 @@ const reportKinds = [
   ['Investment allocation', 'Client and asset exposure'],
 ] as const
 
+const reportClock = new Date()
+const reportPeriod = {
+  now: new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric' }).format(reportClock),
+  start: new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(reportClock.getFullYear(), reportClock.getMonth(), 1)),
+  end: new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }).format(reportClock),
+}
+
 export function AdminReports() {
   const { data, error, loading } = useResource(adminApi.reports, 'reports')
   const [picked, setPicked] = useState('')
-  const now = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric' }).format(new Date())
-  const start = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(new Date().getFullYear(), new Date().getMonth(), 1))
-  const end = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date())
+  const now = reportPeriod.now
+  const start = reportPeriod.start
+  const end = reportPeriod.end
   const funding = (data?.byType ?? []).filter((row) => /deposit|withdraw/i.test(row.type))
   const net = funding.reduce((sum, row) => sum + (/withdraw/i.test(row.type) ? -Math.abs(row.amount) : Math.abs(row.amount)), 0)
   return (
@@ -874,7 +949,8 @@ export function AdminSettings() {
             </section>
             <section className="rounded-xl border border-[#e3e8f0] bg-white p-6">
               <h2 className="font-display text-xl">Access preferences</h2>
-              <Pref label="Require MFA for staff" body="Verification codes are not issued by this portal." on={prefs.mfa} onClick={() => toggle('mfa')} />
+              <p className="mt-2 text-sm text-[#67758c]">Each person turns on their own authenticator. A saved switch on this page does not enrol anyone else.</p>
+              <MfaPanel />
               <Pref label="New-device alerts" body="Notify staff when a new device signs in." on={prefs.devices} onClick={() => toggle('devices')} />
             </section>
             <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl bg-[#edf3ff] p-6">
@@ -891,14 +967,14 @@ export function AdminSettings() {
   )
 }
 
-function Pref({ label, body, on, onClick }: { label: string; body: string; on: boolean; onClick: () => void }) {
+function Pref({ label, body, on, onClick, disabled = false }: { label: string; body: string; on: boolean; onClick?: () => void; disabled?: boolean }) {
   return (
     <div className="mt-4 flex items-center justify-between gap-4 border-b border-[#e3e8f0] py-3">
       <div>
         <p className="text-sm font-medium text-[#1b2846]">{label}</p>
         <p className="mt-1 text-sm text-[#67758c]">{body}</p>
       </div>
-      <button type="button" aria-pressed={on} onClick={onClick}><FigmaIcon name={on ? 'toggleOn' : 'toggleOff'} /></button>
+      <button type="button" aria-pressed={on} disabled={disabled} onClick={onClick}><FigmaIcon name={on ? 'toggleOn' : 'toggleOff'} /></button>
     </div>
   )
 }

@@ -1,6 +1,15 @@
-import { ApiError, noteInactiveAccount } from '@/lib/api'
+import { ApiError, noteInactiveAccount, type DocumentSummary, type KycOverview, type MfaStatus } from '@/lib/api'
+import { buildListQuery, httpFailureMessage, isHttpSuccess, LIST_LIMIT, readList, type ListShape } from '@/lib/portal'
 
 export type Page<T> = { items: T[]; page: number; pageSize: number; total: number }
+
+export type KycSubmission = {
+  slug: string
+  title: string
+  subtitle: string
+  category: string
+  period: string
+}
 
 export type ClientRow = {
   accountId: string
@@ -33,6 +42,7 @@ export type AdminTransaction = {
 
 export type AdminInvestment = {
   investmentId: string
+  key?: string
   clientId: string
   name: string
   description: string
@@ -108,29 +118,47 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
   })
   const body = (await response.json().catch(() => ({}))) as { message?: string | string[] }
-  if (!response.ok) {
+  if (!isHttpSuccess(response.status)) {
     const message = Array.isArray(body.message) ? body.message.join(' ') : body.message
     noteInactiveAccount(response.status, message)
-    throw new ApiError(message || 'Something went wrong. Please try again.', response.status)
+    throw new ApiError(httpFailureMessage(response.status, message), response.status)
   }
   return body as T
+}
+
+export type Listed<T> = {
+  items: T[]
+  total: number | null
+  shape: ListShape
+  limit: number
+  skip: number
+}
+
+async function listed<T>(path: string, extra: string, skip: number, shape: ListShape): Promise<Listed<T>> {
+  const query = buildListQuery({ extra, limit: LIST_LIMIT, skip, shape })
+  const body = await request<unknown>(`${path}?${query}`)
+  const list = readList<T>(body)
+  return { items: list.items, total: list.total, shape: list.shape, limit: LIST_LIMIT, skip: Math.max(0, skip) }
 }
 
 export const adminApi = {
   summary: () => request<Summary>('/admin/summary'),
   reports: () => request<Summary & { byType: { type: string; count: number; amount: number }[]; audits: AuditRow[] }>('/admin/reports'),
   settings: () => request<ClientRow>('/admin/settings'),
+  admins: async () => {
+    const body = await request<unknown>('/admins')
+    if (!Array.isArray(body)) throw new ApiError('Unable to load administrators.', 200)
+    return body.map((row) => asAdminAccount(row))
+  },
   clients: (q = '') => request<Page<ClientRow>>(`/clients?limit=50${q ? `&q=${encodeURIComponent(q)}` : ''}`),
-  client: (id: string) => request<{ client: ClientRow; investments: AdminInvestment[]; transactions: AdminTransaction[]; bonds: Holding[]; stocks: Holding[] }>(`/clients/${encodeURIComponent(id)}`),
+  client: (id: string) => request<{ client: ClientRow; investments: AdminInvestment[]; transactions: AdminTransaction[]; bonds: Holding[]; stocks: Holding[]; submissions: KycSubmission[] }>(`/clients/${encodeURIComponent(id)}`),
   setClientStatus: (id: string, status: 'Active' | 'Suspended') =>
     request<ClientRow>(`/clients/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ status }) }),
-  createClient: (body: { name: string; email: string; password: string }) =>
-    request<ClientRow>('/clients', { method: 'POST', body: JSON.stringify(body) }),
-  transactions: (query = '') => {
-    const params = new URLSearchParams(query.replace(/^[?&]/, ''))
-    if (!params.has('limit')) params.set('limit', '50')
-    return request<Page<AdminTransaction>>(`/transactions?${params.toString()}`)
-  },
+  setAdminPassword: (id: string, body: { password: string; currentPassword: string }) =>
+    request<{ status: string }>(`/admins/${encodeURIComponent(id)}/password`, { method: 'POST', body: JSON.stringify(body) }),
+  createClient: (body: { name: string; email: string; temporaryPassword: string }) =>
+    request<ClientRow & { emailSent?: boolean }>('/clients', { method: 'POST', body: JSON.stringify(body) }),
+  transactions: (query = '', skip = 0, shape: ListShape = 'array') => listed<AdminTransaction>('/transactions', query, skip, shape),
   createTransaction: (body: Record<string, unknown>) =>
     request<AdminTransaction>('/transactions', { method: 'POST', body: JSON.stringify(body) }),
   updateTransaction: (id: string, body: { status: string; clientId: string }) => {
@@ -140,11 +168,8 @@ export const adminApi = {
       body: JSON.stringify(body),
     })
   },
-  investments: (query = '') => {
-    const params = new URLSearchParams(query.replace(/^[?&]/, ''))
-    if (!params.has('limit')) params.set('limit', '100')
-    return request<Page<AdminInvestment>>(`/investments?${params.toString()}`)
-  },
+  investments: (query = '', skip = 0, shape: ListShape = 'array') => listed<AdminInvestment>('/investments', query, skip, shape),
+  investment: (id: string) => request<AdminInvestment>(`/investments/${encodeURIComponent(id)}`),
   createInvestment: (body: Record<string, unknown>) =>
     request<AdminInvestment>('/investments', { method: 'POST', body: JSON.stringify(body) }),
   updateInvestment: (id: string, body: Record<string, unknown>) =>
@@ -158,6 +183,14 @@ export const adminApi = {
   updateStock: (id: string, body: Record<string, unknown>) =>
     request<Stock>(`/stocks/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   audits: () => request<Page<AuditRow>>('/audit-logs?limit=50'),
+  clientKyc: (id: string) => request<KycOverview>(`/clients/${encodeURIComponent(id)}/kyc`),
+  kycDecision: (id: string, body: { decision: 'APPROVED' | 'REJECTED'; reason?: string }) =>
+    request<{ status: string; reference: string; kyc: KycOverview }>(`/clients/${encodeURIComponent(id)}/kyc/decision`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  clientDocuments: (id: string) => request<DocumentSummary[]>(`/clients/${encodeURIComponent(id)}/documents`),
+  resetClientMfa: (id: string) => request<MfaStatus>(`/clients/${encodeURIComponent(id)}/mfa/reset`, { method: 'POST', body: JSON.stringify({}) }),
 }
 
 export type AuditRow = {
@@ -170,6 +203,22 @@ export type AuditRow = {
   newValue: Record<string, unknown> | null
   timestamp: string
   description: string
+}
+
+function asAdminAccount(row: unknown): ClientRow {
+  const record = row && typeof row === 'object' ? row as Partial<ClientRow> & { name?: string } : {}
+  const displayName = record.displayName || record.name || [record.firstName, record.lastName].filter(Boolean).join(' ')
+  return {
+    accountId: record.accountId ?? '',
+    role: 'ADMIN',
+    displayName,
+    firstName: record.firstName ?? displayName,
+    lastName: record.lastName ?? '',
+    email: record.email ?? '',
+    status: record.status ?? '',
+    availableCash: record.availableCash ?? 0,
+    summary: record.summary ?? { currentBalance: 0, activelyInvested: 0, availableCash: 0, growthToDate: 0 },
+  }
 }
 
 function apiBase(): string {

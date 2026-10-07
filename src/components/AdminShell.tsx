@@ -3,7 +3,7 @@ import { Link, NavLink } from 'react-router-dom'
 import { FigmaIcon, type FigmaIconName } from '@/components/FigmaIcon'
 import { Logo } from '@/components/Logo'
 import { cn } from '@/lib/utils'
-import { useWealth } from '@/wealth'
+import { useWealth } from '@/wealth-context'
 
 const groups: { label: string; items: { to: string; label: string; icon: FigmaIconName; end?: boolean }[] }[] = [
   {
@@ -42,14 +42,14 @@ export function AdminShell({ crumb, title, subtitle, actions, back, eyebrow, chi
   const { data, setOverlay } = useWealth()
   const [open, setOpen] = useState(false)
   return (
-    <div className="min-h-screen bg-[#f5f7fb] lg:grid lg:grid-cols-[232px_1fr]">
-      <aside className="hidden min-h-screen w-[232px] flex-col gap-3 border-r border-[#e3e8f0] bg-white p-5 lg:flex">
+    <div className="min-h-screen bg-[#f5f7fb] lg:grid lg:grid-cols-[260px_1fr]">
+      <aside className="sticky top-0 hidden min-h-dvh w-[260px] shrink-0 flex-col gap-3 self-start overflow-visible border-r border-[#e3e8f0] bg-white p-5 lg:flex">
         <Logo tone="blue" />
-        <p className="text-[11px] leading-[15px] font-medium text-[#67758c]">MANAGER WORKSPACE</p>
-        <nav className="flex flex-col gap-4">
+        <p className="shrink-0 text-[11px] leading-[15px] font-medium whitespace-nowrap text-[#67758c]">MANAGER WORKSPACE</p>
+        <nav className="flex flex-col gap-4 overflow-visible">
           {groups.map((group) => (
             <div key={group.label} className="flex flex-col gap-1">
-              <p className="text-[11px] leading-[15px] font-medium text-[#67758c]">{group.label}</p>
+              <p className="text-[11px] leading-[15px] font-medium whitespace-nowrap text-[#67758c]">{group.label}</p>
               {group.items.map((item) => (
                 <Item key={item.to} {...item} />
               ))}
@@ -57,11 +57,11 @@ export function AdminShell({ crumb, title, subtitle, actions, back, eyebrow, chi
           ))}
         </nav>
         <div className="min-h-4 flex-1" />
-        <div>
+        <div className="shrink-0">
           <p className="text-sm leading-5 font-medium text-[#101b3e]">{data?.account.displayName}</p>
           <p className="mt-1 text-xs leading-[17px] text-[#67758c]">Administrator</p>
         </div>
-        <button type="button" className="flex h-10 w-full items-center gap-2.5 rounded-lg p-3 text-xs text-[#67758c] hover:bg-[#f5f7fb]" onClick={() => setOverlay({ type: 'logout' })}>
+        <button type="button" className="flex h-10 w-full shrink-0 items-center gap-2.5 rounded-lg p-3 text-xs whitespace-nowrap text-[#67758c] hover:bg-[#f5f7fb]" onClick={() => setOverlay({ type: 'logout' })}>
           <FigmaIcon name="logout" />
           Log out
         </button>
@@ -76,8 +76,7 @@ export function AdminShell({ crumb, title, subtitle, actions, back, eyebrow, chi
             <FigmaIcon name="chevron" />
             <span className="text-[#1b2846]">{trail}</span>
           </div>
-          <span className="ml-auto inline-flex h-6 items-center rounded-lg bg-[#f5f7fb] px-2 text-[11px] font-medium text-[#67758c]">Concept · Sample data</span>
-          <span className="hidden size-[34px] items-center justify-center rounded-2xl bg-[#f5f7fb] text-xs text-[#67758c] lg:flex">{data?.account.initials}</span>
+          <span className="ml-auto hidden size-[34px] items-center justify-center rounded-2xl bg-[#f5f7fb] text-xs text-[#67758c] lg:flex">{data?.account.initials}</span>
         </header>
         <main className="flex-1 px-5 py-8 lg:px-8 lg:py-10">
           {back && <Link to={back.to} className="mb-6 block text-sm font-medium text-[#2458dc]">{back.label}</Link>}
@@ -116,7 +115,7 @@ export function AdminShell({ crumb, title, subtitle, actions, back, eyebrow, chi
 
 function Item({ to, label, icon, end = false, onClick }: { to: string; label: string; icon: FigmaIconName; end?: boolean; onClick?: () => void }) {
   return (
-    <NavLink to={to} end={end} onClick={onClick} className={({ isActive }) => cn('flex h-10 items-center gap-2.5 rounded-lg p-3 text-xs', isActive ? 'bg-[#edf3ff] text-[#67758c]' : 'text-[#67758c] hover:bg-[#f5f7fb]')}>
+    <NavLink to={to} end={end} onClick={onClick} className={({ isActive }) => cn('flex h-10 w-full items-center gap-2.5 rounded-lg p-3 text-xs whitespace-nowrap', isActive ? 'bg-[#edf3ff] text-[#67758c]' : 'text-[#67758c] hover:bg-[#f5f7fb]')}>
       <FigmaIcon name={icon} />
       {label}
     </NavLink>

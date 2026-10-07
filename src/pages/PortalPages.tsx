@@ -1,22 +1,18 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { AllocationDonut, PerformanceChart } from '@/components/Charts'
 import { FigmaIcon, type FigmaIconName } from '@/components/FigmaIcon'
+import { RecordPager } from '@/components/RecordPager'
 import { Shell } from '@/components/Shell'
+import { ApiError, api } from '@/lib/api'
 import { money, moneyWhole } from '@/lib/format'
-import { applyReducedMotion, internalPath, isSettledStatus } from '@/lib/portal'
+import { applyReducedMotion, downloadTextFile, heldAssetKind, internalPath, isSettledStatus, KYC_KINDS, kycFileIssue, kycStatusLabel, kycView, LIST_LIMIT, performanceLabel, recordedWhen, routeMissing, shareLabel, statusLabel, type HeldBond, type HeldStock, type ListShape } from '@/lib/portal'
 import { Status } from '@/pages/OverviewPage'
-import { useWealth } from '@/wealth'
-import type { Investment, Transaction } from '@/lib/api'
-
-const assetIds: Record<string, string> = {
-  bonds: 'AST-BD-001',
-  trading: 'AST-EQ-002',
-  deposits: 'AST-TD-003',
-}
+import { useWealth } from '@/wealth-context'
+import type { Investment, KycOverview, Transaction } from '@/lib/api'
 
 function assetId(key: string) {
-  return assetIds[key] ?? key.toUpperCase()
+  return key
 }
 
 function assetIcon(key: string): FigmaIconName {
@@ -33,15 +29,16 @@ function formatDob(value: string) {
 }
 
 function Metrics({ items }: { items: { icon: FigmaIconName; label: string; value: string; note: string; green?: boolean }[] }) {
+  const columns = items.length <= 3 ? 'xl:grid-cols-3' : 'xl:grid-cols-4'
   return (
-    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    <div className={`grid grid-cols-2 gap-3 sm:gap-4 ${columns}`}>
       {items.map((item) => (
-        <section key={item.label} className="flex min-h-[148px] flex-col gap-3 rounded-xl border border-[#e3e8f0] bg-white p-6">
-          <p className="flex items-center gap-2 text-sm font-medium">
-            <FigmaIcon name={item.icon} />
-            {item.label}
+        <section key={item.label} className="flex min-w-0 flex-col gap-2 rounded-xl border border-[#e3e8f0] bg-white p-4 sm:min-h-[148px] sm:gap-3 sm:p-6 [&:last-child:nth-child(odd)]:col-span-2 xl:[&:last-child:nth-child(odd)]:col-span-1">
+          <p className="flex items-center gap-2 text-xs font-medium sm:text-sm">
+            <span>{item.label}</span>
+            <span className="ml-auto hidden text-[#67758c] sm:inline"><FigmaIcon name={item.icon} /></span>
           </p>
-          <p className={`text-[28px] leading-[39px] font-semibold ${item.green ? 'text-[#16816b]' : ''}`}>{item.value}</p>
+          <p className={`${item.value.length > 18 ? 'text-base leading-6' : 'text-[20px] leading-7 sm:text-[28px] sm:leading-[39px]'} font-semibold break-words ${item.green ? 'text-[#16816b]' : ''}`}>{item.value}</p>
           <p className="text-xs leading-[17px] text-[#67758c]">{item.note}</p>
         </section>
       ))}
@@ -63,7 +60,7 @@ function Notice({ title, body, action }: { title: string; body: string; action?:
 
 function Card({ title, subtitle, children, className = '' }: { title: string; subtitle?: string; children: ReactNode; className?: string }) {
   return (
-    <section className={`rounded-xl border border-[#e3e8f0] bg-white p-6 ${className}`}>
+    <section className={`min-w-0 rounded-xl border border-[#e3e8f0] bg-white p-6 ${className}`}>
       <h2 className="font-display text-xl leading-7">{title}</h2>
       {subtitle && <p className="mt-1 text-xs leading-[17px] text-[#67758c]">{subtitle}</p>}
       <div className="mt-4">{children}</div>
@@ -85,8 +82,8 @@ function PrimaryLink({ to, children }: { to: string; children: ReactNode }) {
   return <Link to={to} className="inline-flex h-11 items-center justify-center rounded-lg bg-[#2458dc] px-4 text-sm font-medium text-white">{children}</Link>
 }
 
-function GhostButton({ onClick, children }: { onClick: () => void; children: ReactNode }) {
-  return <button type="button" className="inline-flex h-11 items-center justify-center rounded-lg border border-[#e3e8f0] bg-white px-4 text-sm font-medium text-[#2458dc]" onClick={onClick}>{children}</button>
+function GhostButton({ onClick, children, disabled = false }: { onClick: () => void; children: ReactNode; disabled?: boolean }) {
+  return <button type="button" className="inline-flex h-11 items-center justify-center rounded-lg border border-[#e3e8f0] bg-white px-4 text-sm font-medium text-[#2458dc] disabled:opacity-50" disabled={disabled} onClick={onClick}>{children}</button>
 }
 
 function GhostLink({ to, children }: { to: string; children: ReactNode }) {
@@ -100,7 +97,8 @@ export function PortfolioPage() {
   if (!data) return null
   const summary = data.account.summary
   const trading = data.portfolio.investments.find((item) => item.key === 'trading')
-  const accounts = data.portfolio.investments.length
+  const holdings = data.portfolio.investments.filter((row) => row.currentValue !== 0 || row.invested !== 0)
+  const accounts = holdings.length
   return (
     <Shell
       crumb="Portfolio"
@@ -133,14 +131,14 @@ export function PortfolioPage() {
         <div className="flex min-h-[310px] flex-col gap-3 rounded-xl border border-[#e3e8f0] bg-white p-6">
           <div>
             <h2 className="font-display text-xl leading-7">Asset allocation</h2>
-            <p className="text-xs text-[#67758c]">A balanced view of your accounts</p>
+            <p className="text-xs text-[#67758c]">{data.portfolio.allocationScope || 'Nonzero balances, including cash, as a share of total portfolio value'}</p>
           </div>
           <div className="flex items-center gap-3">
             <div className="relative size-[132px] shrink-0">
               <AllocationDonut slices={data.portfolio.allocation} active={activeSlice} onHover={setActiveSlice} onSelect={(key) => setOverlay({ type: 'allocation', key })} />
               <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
                 <span className="font-display text-xl leading-7">{data.portfolio.allocation.length}</span>
-                <span className="text-[11px] font-medium text-[#67758c]">accounts</span>
+                <span className="text-[11px] font-medium text-[#67758c]">balances</span>
               </div>
             </div>
             <div className="flex flex-1 flex-col gap-2">
@@ -157,17 +155,32 @@ export function PortfolioPage() {
         </div>
       </section>
       <Card className="mt-8" title="Your holdings" subtitle="Account values in GBP">
-        <div className="overflow-x-auto">
+        <div className="flex flex-col gap-3 md:hidden">
+          {holdings.length === 0 && <p className="text-sm text-[#67758c]">No data to display</p>}
+          {holdings.map((row) => (
+            <Link key={row.key} to={`/assets/${row.key}`} className="rounded-xl border border-[#e3e8f0] p-4">
+              <span className="block text-sm font-semibold">{row.name}</span>
+              <dl className="mt-3 grid grid-cols-[7rem_1fr] gap-y-2 text-sm">
+                <dt className="text-[#67758c]">Category</dt><dd>{row.category}</dd>
+                <dt className="text-[#67758c]">Current value</dt><dd>{money(row.currentValue)}</dd>
+                <dt className="text-[#67758c]">Growth</dt><dd className={row.profit > 0 ? 'text-[#16816b]' : ''}>{money(row.profit, true)}</dd>
+                <dt className="text-[#67758c]">Weight</dt><dd>{shareLabel(row.weight, summary.activelyInvested)}</dd>
+              </dl>
+            </Link>
+          ))}
+        </div>
+        <div className="hidden overflow-x-auto md:block">
           <div className="min-w-[760px]">
-            <Head columns={['HOLDING', 'CATEGORY', 'CURRENT VALUE', 'GROWTH', 'WEIGHT', '']} />
-            {data.portfolio.investments.length === 0 && <p className="px-3 py-6 text-sm text-[#67758c]">No data to display</p>}
-            {data.portfolio.investments.map((row) => (
-              <div key={row.key} className="grid grid-cols-6 items-center border-b border-[#e3e8f0] py-4 text-xs">
+            <Head columns={['HOLDING', 'CATEGORY', 'CURRENT VALUE', 'GROWTH', 'OF INVESTED', 'OF PORTFOLIO', '']} />
+            {holdings.length === 0 && <p className="px-3 py-6 text-sm text-[#67758c]">No data to display</p>}
+            {holdings.map((row) => (
+              <div key={row.key} className="grid grid-cols-7 items-center border-b border-[#e3e8f0] py-4 text-xs">
                 <span className="px-3 font-medium">{row.name}</span>
                 <span className="px-3 text-[#67758c]">{row.category}</span>
                 <span className="px-3">{money(row.currentValue)}</span>
                 <span className={`px-3 ${row.profit >= 0 ? 'text-[#16816b]' : ''}`}>{money(row.profit, true)}</span>
-                <span className="px-3">{row.weight.toFixed(1)}%</span>
+                <span className="px-3">{shareLabel(row.weight, summary.activelyInvested)}</span>
+                <span className="px-3">{shareLabel(row.portfolioShare, summary.currentBalance)}</span>
                 <Link to={`/assets/${row.key}`} className="px-3 font-medium text-[#2458dc]">View</Link>
               </div>
             ))}
@@ -181,7 +194,7 @@ export function PortfolioPage() {
 export function AssetsPage() {
   const { data } = useWealth()
   if (!data) return null
-  const rows = data.portfolio.investments
+  const rows = data.portfolio.investments.filter((row) => row.currentValue !== 0 || row.invested !== 0)
   const classes = new Set(rows.map((row) => row.category)).size
   return (
     <Shell crumb="Assets" title="Assets" subtitle="Explore the assets linked to your investment accounts.">
@@ -192,7 +205,21 @@ export function AssetsPage() {
       ]} />
       <div className="mt-8">
         <Card title="Asset catalogue" subtitle="Select an asset to review its terms and your exposure.">
-          <div className="overflow-x-auto">
+          <div className="flex flex-col gap-3 md:hidden">
+            {rows.length === 0 && <p className="text-sm text-[#67758c]">No data to display</p>}
+            {rows.map((row) => (
+              <Link key={row.key} to={`/assets/${row.key}`} className="rounded-xl border border-[#e3e8f0] p-4">
+                <span className="block text-sm font-semibold">{row.name}</span>
+                <dl className="mt-3 grid grid-cols-[7rem_1fr] gap-y-2 text-sm">
+                  <dt className="text-[#67758c]">Asset ID</dt><dd className="break-all">{assetId(row.key)}</dd>
+                  <dt className="text-[#67758c]">Class</dt><dd>{row.category}</dd>
+                  <dt className="text-[#67758c]">Your exposure</dt><dd>{money(row.currentValue)}</dd>
+                  <dt className="text-[#67758c]">Status</dt><dd>{row.status}</dd>
+                </dl>
+              </Link>
+            ))}
+          </div>
+          <div className="hidden overflow-x-auto md:block">
             <div className="min-w-[760px]">
               <Head columns={['ASSET', 'ASSET ID', 'CLASS', 'YOUR EXPOSURE', 'STATUS', '']} />
               {rows.length === 0 && <p className="px-3 py-6 text-sm text-[#67758c]">No data to display</p>}
@@ -224,67 +251,151 @@ export function AssetsPage() {
 export function AssetDetailPage() {
   const { key = '' } = useParams()
   const { data } = useWealth()
+  const [asset, setAsset] = useState<Investment | null>(null)
+  const [holding, setHolding] = useState<HeldBond | HeldStock | null>(null)
+  const [error, setError] = useState('')
+  const [loadedKey, setLoadedKey] = useState('')
+  const kind = heldAssetKind(key)
+  useEffect(() => {
+    if (!data || !key) return
+    let live = true
+    const done = () => { if (live) setLoadedKey(key) }
+    const fail = (cause: unknown, fallback: string) => {
+      if (!live) return
+      setHolding(null)
+      setAsset(null)
+      setError(cause instanceof Error ? cause.message : fallback)
+    }
+    if (kind === 'bond' || kind === 'stock') {
+      const load = kind === 'bond' ? api.bondHolding(key) : api.stockHolding(key)
+      const missing = kind === 'bond' ? 'This bond is not on your account.' : 'This stock is not on your account.'
+      load
+        .then((row) => {
+          if (!live) return
+          setAsset(null)
+          setHolding(row)
+          setError(row ? '' : missing)
+        })
+        .catch((cause: unknown) => fail(cause, missing))
+        .finally(done)
+      return () => { live = false }
+    }
+    api.investment(key)
+      .then((row) => { if (live) { setHolding(null); setAsset(row); setError('') } })
+      .catch((cause: unknown) => {
+        if (!live) return
+        const known = data.portfolio.investments.find((item) => item.key === key) ?? null
+        if (known && cause instanceof ApiError && routeMissing(cause.status, cause.message)) {
+          setHolding(null)
+          setAsset(known)
+          setError('')
+          return
+        }
+        setHolding(null)
+        setAsset(null)
+        setError(cause instanceof Error ? cause.message : 'This asset is not on your account.')
+      })
+      .finally(done)
+    return () => { live = false }
+  }, [data, key, kind])
   if (!data) return null
-  const asset = data.portfolio.investments.find((item) => item.key === key)
-  if (!asset) {
+  const currentHolding = holding?.id === key ? holding : null
+  const currentAsset = !kind && asset?.key === key ? asset : null
+  const loading = Boolean(key) && loadedKey !== key && !currentAsset && !currentHolding
+  if (currentHolding) return <HeldAssetDetail row={currentHolding} />
+  if (!currentAsset) {
     return (
-      <Shell crumb="Assets / Asset details" title="Asset details" subtitle="This asset is not on your account.">
+      <Shell crumb="Assets / Asset details" title="Asset details" subtitle={loading ? 'Loading the asset.' : (error || 'This asset is not on your account.')}>
         <GhostLink to="/assets">Back to assets</GhostLink>
       </Shell>
     )
   }
-  return <AssetDetail asset={asset} transactions={data.transactions} />
+  return <AssetDetail asset={currentAsset} transactions={data.transactions} />
+}
+
+function HeldAssetDetail({ row }: { row: HeldBond | HeldStock }) {
+  const perUnit = row.kind === 'bond' ? 'Face value' : 'Price'
+  const perUnitValue = row.kind === 'bond' ? row.faceValue : row.price
+  return (
+    <Shell
+      crumb="Assets / Asset details"
+      title={row.name}
+      subtitle={`${row.code} · ${row.kind === 'bond' ? 'Fixed income' : 'Equities'} · GBP`}
+      back={{ to: '/assets', label: '←  Back to assets' }}
+    >
+      <div className="mt-2">
+        <Card title={row.kind === 'bond' ? 'Bond details' : 'Stock details'} subtitle="Your holding on this account.">
+          <dl className="grid gap-x-10 md:grid-cols-2">
+            <Row label="Name" value={row.name} />
+            <Row label="Code" value={row.code} />
+            <Row label={perUnit} value={money(perUnitValue)} />
+            <Row label="Units" value={unitLabel(row.units)} />
+            <Row label="Amount" value={money(row.amount)} />
+            <Row label="Status" value={statusLabel(row.status) || 'Not recorded'} />
+          </dl>
+        </Card>
+      </div>
+    </Shell>
+  )
+}
+
+function unitLabel(units: number): string {
+  if (!Number.isFinite(units)) return 'Not recorded'
+  return new Intl.NumberFormat('en-GB', { maximumFractionDigits: 4 }).format(units)
 }
 
 function AssetDetail({ asset, transactions }: { asset: Investment; transactions: Transaction[] }) {
-  const related = transactions.filter((row) => row.investment.toLowerCase().includes(asset.name.toLowerCase()) || row.account.toLowerCase().includes(asset.name.toLowerCase())).slice(0, 4)
-  const term = /deposit|bond|fixed|term/i.test(`${asset.category} ${asset.name}`)
+  const related = transactions.filter((row) => row.investment.toLowerCase().includes(asset.name.toLowerCase()) || row.account.toLowerCase().includes(asset.name.toLowerCase()))
+  const profitName = performanceLabel(asset)
   return (
     <Shell
       crumb="Assets / Asset details"
       title={asset.name}
       subtitle={`${assetId(asset.key)} · ${asset.category} · GBP`}
+      back={{ to: '/assets', label: '←  Back to assets' }}
       actions={<PrimaryLink to={`/investments/${asset.key}`}>View investment</PrimaryLink>}
     >
       <Metrics items={[
         { icon: assetIcon(asset.key), label: 'Your exposure', value: money(asset.currentValue), note: 'Current holding value' },
-        { icon: 'up', label: term ? 'Capital appreciation' : (asset.profitLabel || 'Trading profit'), value: money(asset.profit), note: 'Growth to date', green: asset.profit > 0 },
+        { icon: 'up', label: profitName, value: money(asset.profit), note: 'Growth to date', green: asset.profit > 0 },
         { icon: 'wallet', label: 'Amount invested', value: money(asset.invested), note: 'Recorded on your account' },
-        { icon: 'file', label: term ? 'Annual rate' : 'Income', value: 'Not recorded', note: term ? 'Coupon is not on this holding' : 'Income is not stored separately' },
+        { icon: 'file', label: 'Income', value: 'Not recorded', note: 'Income is not stored separately' },
       ]} />
-      <div className="mt-8 grid gap-6 xl:grid-cols-2">
+      <div className="mt-8">
         <Card title="Asset information">
-          <dl>
+          <dl className="grid gap-x-10 md:grid-cols-2">
             <Row label="Asset ID" value={assetId(asset.key)} />
-            <Row label="Category" value={asset.category} />
+            <Row label="Category" value={asset.category || 'Not recorded'} />
             <Row label="Currency" value="GBP" />
             <Row label="Account" value={asset.accountLabel} />
-            <Row label="Status" value={asset.status} />
+            <Row label="Status" value={asset.status || 'Not recorded'} />
             <Row label="Liquidity" value="Subject to product terms" />
           </dl>
-        </Card>
-        <Card title="Product documents" subtitle="Review the product summary and terms for the complete description of this asset.">
-          <GhostLink to="/documents">Open product summary</GhostLink>
         </Card>
       </div>
       <div className="mt-6">
         <Card title="Recent asset activity">
-          {related.length === 0 && <p className="text-sm text-[#67758c]">No activity recorded against this asset yet.</p>}
-          <ul className="divide-y divide-[#e3e8f0]">
-            {related.map((row) => (
-              <li key={row.reference}>
-                <Link to={`/transactions/${encodeURIComponent(row.reference)}`} className="flex items-center justify-between gap-4 py-4 text-sm">
-                  <span>
-                    <span className="block font-medium">{row.title}</span>
-                    <span className="text-xs text-[#67758c]">{row.dateLabel}</span>
-                  </span>
-                  <span className={row.amount >= 0 ? 'text-[#16816b]' : ''}>{money(row.amount, true)}</span>
+          <div className="overflow-x-auto">
+            <div className="min-w-[640px]">
+              <Head columns={['DATE', 'ACTIVITY', 'AMOUNT', 'STATUS']} />
+              {related.length === 0 && <p className="px-3 py-6 text-sm text-[#67758c]">No activity recorded against this asset yet.</p>}
+              {related.map((row) => (
+                <Link key={row.reference} to={`/transactions/${encodeURIComponent(row.reference)}`} className="grid grid-cols-4 items-center border-b border-[#e3e8f0] py-4 text-xs">
+                  <span className="px-3">{row.dateLabel}</span>
+                  <span className="px-3 font-medium">{row.title}</span>
+                  <span className={`px-3 ${row.amount >= 0 ? 'text-[#16816b]' : ''}`}>{money(row.amount, true)}</span>
+                  <span className="px-3">{row.status}</span>
                 </Link>
-              </li>
-            ))}
-          </ul>
+              ))}
+            </div>
+          </div>
         </Card>
       </div>
+      <section className="mt-6 rounded-xl bg-[#edf3ff] p-6">
+        <h2 className="text-base leading-[22px] font-semibold">Product documents</h2>
+        <p className="mt-2 max-w-2xl text-sm leading-5 text-[#67758c]">Review the product summary and terms for the complete description of this asset.</p>
+        <div className="mt-4"><GhostLink to="/documents">Open product summary</GhostLink></div>
+      </section>
     </Shell>
   )
 }
@@ -311,21 +422,21 @@ export function FundsPage() {
     <Shell
       crumb="Funds"
       title="Funds"
-      subtitle="Manage cash balances, deposits and withdrawals."
-      actions={
+      subtitle="Cash balances and the funding history on your account."
+      actions={data.session.role === 'ADMIN' ? (
         <div className="flex gap-3">
-          <GhostLink to="/withdraw">Withdraw funds</GhostLink>
-          <PrimaryLink to="/add-funds">Add funds</PrimaryLink>
+          <GhostLink to="/admin/funds/add?mode=withdrawal">Withdraw funds</GhostLink>
+          <PrimaryLink to="/admin/funds/add">Add funds</PrimaryLink>
         </div>
-      }
+      ) : undefined}
     >
       <Metrics items={[
         { icon: 'wallet', label: 'Cash balance', value: money(data.account.summary.availableCash), note: 'GBP cash account' },
-        { icon: 'bank', label: 'Pending deposits', value: money(depositTotal), note: pendingDeposits.length ? `${pendingDeposits.length} request${pendingDeposits.length === 1 ? '' : 's'} awaiting review` : 'None awaiting review' },
-        { icon: 'up20', label: 'Pending withdrawals', value: money(withdrawalTotal), note: pendingWithdrawals.length ? `${pendingWithdrawals.length} request${pendingWithdrawals.length === 1 ? '' : 's'} awaiting review` : 'None awaiting review' },
+        { icon: 'bank', label: 'Pending deposits', value: money(depositTotal), note: pendingDeposits.length ? `${pendingDeposits.length} pending review` : 'None pending review' },
+        { icon: 'up20', label: 'Pending withdrawals', value: money(withdrawalTotal), note: pendingWithdrawals.length ? `${pendingWithdrawals.length} pending review` : 'None pending review' },
         { icon: 'bank', label: 'Linked banks', value: data.banking.bankName ? '1' : '0', note: data.banking.bankName ? 'Verified bank account' : 'No bank linked' },
       ]} />
-      <div className="mt-8 grid gap-6 xl:grid-cols-2">
+      <div className="mt-8 grid min-w-0 gap-6">
         <Card title="Cash account">
           <dl>
             <Row label="Account holder" value={data.banking.accountHolder || data.account.displayName} />
@@ -337,8 +448,18 @@ export function FundsPage() {
           </dl>
         </Card>
         <Card title="Recent funding activity" subtitle="Deposits and withdrawals on your cash account">
-          <div className="overflow-x-auto">
-            <div className="min-w-[520px]">
+          <div className="flex flex-col gap-3 md:hidden">
+            {funding.length === 0 && <p className="text-sm text-[#67758c]">No data to display</p>}
+            {funding.slice(0, 6).map((row) => (
+              <Link key={row.reference} to={`/transactions/${encodeURIComponent(row.reference)}`} className="rounded-xl border border-[#e3e8f0] p-4 text-sm">
+                <span className="block font-medium">{row.title}</span>
+                <span className="mt-1 block text-xs text-[#67758c]">{row.dateLabel} · {statusLabel(row.status)}</span>
+                <span className={`mt-2 block ${row.amount >= 0 ? 'text-[#16816b]' : ''}`}>{money(row.amount, true)}</span>
+              </Link>
+            ))}
+          </div>
+          <div className="hidden overflow-x-auto md:block">
+            <div className="min-w-[720px]">
               <Head columns={['REFERENCE', 'TYPE', 'DATE', 'AMOUNT', 'STATUS']} />
               {funding.length === 0 && <p className="px-3 py-6 text-sm text-[#67758c]">No data to display</p>}
               {funding.slice(0, 6).map((row) => (
@@ -354,21 +475,43 @@ export function FundsPage() {
           </div>
         </Card>
       </div>
-      <div className="mt-6">
-        <Notice
-          title="Funding details"
-          body="Use the correct transfer reference so payments can be matched to your account."
-          action={<GhostLink to="/banking">Manage banking details</GhostLink>}
-        />
-      </div>
+      {data.session.role !== 'ADMIN' && (
+        <div className="mt-6">
+          <Notice
+            title="Contact your account manager"
+            body="Clients cannot submit a deposit or withdrawal. Your account manager arranges funding. This page is the history and status."
+          />
+        </div>
+      )}
     </Shell>
   )
 }
 
 export function TransactionsPage() {
   const { data, setOverlay } = useWealth()
+  const [skip, setSkip] = useState(0)
+  const [remote, setRemote] = useState<Transaction[] | null>(null)
+  const [meta, setMeta] = useState<{ count: number; total: number | null; limit: number } | null>(null)
+  const [listError, setListError] = useState('')
+  const shape = useRef<ListShape>('array')
+  useEffect(() => {
+    if (!data || data.session.role === 'ADMIN') return
+    let live = true
+    api.transactions(skip, shape.current)
+      .then((list) => {
+        if (!live) return
+        shape.current = list.shape
+        setRemote(list.items)
+        setMeta({ count: list.items.length, total: list.total, limit: list.limit })
+        setListError('')
+      })
+      .catch((cause: unknown) => {
+        if (live) setListError(cause instanceof Error ? cause.message : 'Unable to load transactions.')
+      })
+    return () => { live = false }
+  }, [data, skip])
   if (!data) return null
-  const rows = data.transactions
+  const rows = remote ?? data.transactions
   const inflows = rows.filter((row) => row.amount > 0).reduce((sum, row) => sum + row.amount, 0)
   const pending = rows.filter((row) => !isSettledStatus(row.status))
   const last = rows.find((row) => isSettledStatus(row.status) && /completed/i.test(row.status))
@@ -377,16 +520,30 @@ export function TransactionsPage() {
       crumb="Transactions"
       title="Transactions"
       subtitle="Follow every deposit, withdrawal, income payment and investment movement."
-      actions={<GhostButton onClick={() => setOverlay({ type: 'export' })}>Export statement</GhostButton>}
+      actions={<button type="button" className="inline-flex h-11 items-center rounded-lg bg-[#2458dc] px-4 text-sm font-medium text-white" onClick={() => setOverlay({ type: 'export' })}>Download statement</button>}
     >
       <Metrics items={[
         { icon: 'arrow', label: 'Recorded inflows', value: money(inflows), note: 'Deposits and income' },
-        { icon: 'clock20', label: 'Pending requests', value: String(pending.length), note: pending.length ? 'Awaiting review' : 'Nothing pending' },
+        { icon: 'clock20', label: 'Pending review', value: String(pending.length), note: pending.length ? 'Pending review' : 'Nothing pending' },
         { icon: 'bank', label: 'Last completed', value: last?.dateLabel ?? 'None', note: last ? `${last.title} · ${money(last.amount)}` : 'No completed movement yet' },
       ]} />
       <div className="mt-8">
         <Card title="Transaction history" subtitle="Latest activity · amounts in GBP">
-          <div className="overflow-x-auto">
+          <div className="flex flex-col gap-3 md:hidden">
+            {rows.length === 0 && <p className="text-sm text-[#67758c]">No data to display</p>}
+            {rows.map((row) => (
+              <Link key={row.reference} to={`/transactions/${encodeURIComponent(row.reference)}`} className="rounded-xl border border-[#e3e8f0] p-4">
+                <span className="block text-sm font-semibold">{row.title}</span>
+                <dl className="mt-3 grid grid-cols-[6rem_1fr] gap-y-2 text-sm">
+                  <dt className="text-[#67758c]">Reference</dt><dd>{row.reference}</dd>
+                  <dt className="text-[#67758c]">Date</dt><dd>{row.dateLabel}</dd>
+                  <dt className="text-[#67758c]">Amount</dt><dd className={row.amount >= 0 ? 'text-[#16816b]' : ''}>{money(row.amount, true)}</dd>
+                  <dt className="text-[#67758c]">Status</dt><dd>{statusLabel(row.status)}</dd>
+                </dl>
+              </Link>
+            ))}
+          </div>
+          <div className="hidden min-w-0 overflow-x-auto md:block">
             <div className="min-w-[760px]">
               <Head columns={['REFERENCE', 'TRANSACTION', 'DATE', 'AMOUNT', 'STATUS', '']} />
               {rows.length === 0 && <p className="px-3 py-6 text-sm text-[#67758c]">No data to display</p>}
@@ -402,6 +559,8 @@ export function TransactionsPage() {
               ))}
             </div>
           </div>
+          {listError && <p className="mt-4 text-sm text-[#896b24]">{listError}</p>}
+          <RecordPager skip={skip} limit={meta?.limit ?? LIST_LIMIT} count={meta?.count ?? rows.length} total={meta?.total ?? null} onSkip={setSkip} />
         </Card>
       </div>
     </Shell>
@@ -410,36 +569,83 @@ export function TransactionsPage() {
 
 export function TransactionDetailPage() {
   const { reference = '' } = useParams()
+  const decoded = decodeURIComponent(reference)
   const { data } = useWealth()
+  const [loadedRow, setRow] = useState<Transaction | null>(null)
+  const [error, setError] = useState('')
+  const [loadedRef, setLoadedRef] = useState('')
+  useEffect(() => {
+    if (!data || !decoded) return
+    let live = true
+    api.transaction(decoded)
+      .then((next) => { if (live) { setRow(next); setError('') } })
+      .catch((cause: unknown) => {
+        if (!live) return
+        const known = data.transactions.find((item) => item.reference === decoded) ?? null
+        const status = cause instanceof ApiError ? cause.status : 0
+        const message = cause instanceof Error ? cause.message : 'This reference is not on your account.'
+        if (known && (status === 429 || routeMissing(status, message) || data.session.role === 'ADMIN')) {
+          setRow(known)
+          setError(status === 429 ? message : '')
+          return
+        }
+        setRow(known && status !== 404 ? known : null)
+        setError(message)
+      })
+      .finally(() => { if (live) setLoadedRef(decoded) })
+    return () => { live = false }
+  }, [data, decoded])
   if (!data) return null
-  const row = data.transactions.find((item) => item.reference === decodeURIComponent(reference))
-  if (!row) {
+  const currentRow = loadedRow?.reference === decoded ? loadedRow : null
+  const loading = Boolean(decoded) && loadedRef !== decoded && !currentRow
+  if (!currentRow) {
     return (
-      <Shell crumb="Transactions / Transaction details" title="Transaction details" subtitle="This reference is not on your account.">
+      <Shell crumb="Transactions / Transaction details" title="Transaction details" subtitle={loading ? 'Loading the transaction.' : (error || 'This reference is not on your account.')}>
         <GhostLink to="/transactions">Back to transactions</GhostLink>
       </Shell>
     )
   }
+  const row = currentRow
   const kind = transactionKind(row)
   const pending = !isSettledStatus(row.status)
   const followUp = kind === 'interest'
     ? ['Interest credited', `${money(Math.abs(row.amount))} recorded as income`]
     : kind === 'withdrawal'
-      ? [pending ? 'Awaiting operations review' : 'Withdrawal recorded', pending ? 'The request stays open until operations reviews it' : `${money(Math.abs(row.amount))} recorded as a withdrawal`]
+      ? [pending ? 'Pending review' : 'Completed', pending ? 'Contact your account manager. Available cash is unchanged on this page.' : `${money(Math.abs(row.amount))} is recorded as a withdrawal`]
       : kind === 'deposit' && pending
-        ? ['Awaiting bank transfer matching', 'The deposit stays pending until the transfer is matched']
-        : ['Funds credited', `${money(Math.abs(row.amount))} recorded on your account`]
+        ? ['Pending review', 'The deposit stays pending review until an administrator completes it.']
+        : ['Completed', `${money(Math.abs(row.amount))} is recorded on your account`]
   return (
     <Shell
       crumb="Transactions / Transaction details"
       title={row.title}
       subtitle={`${row.reference} · ${row.status} · ${row.dateLabel}`}
-      actions={<GhostLink to="/documents">View documents</GhostLink>}
+      back={{ to: '/transactions', label: '←  Back to transactions' }}
+      actions={
+        <button
+          type="button"
+          className="inline-flex h-11 items-center rounded-lg bg-[#2458dc] px-4 text-sm font-medium text-white"
+          onClick={() => downloadTextFile({
+            filename: `${row.reference}.txt`,
+            mime: 'text/plain;charset=utf-8',
+            body: [
+              row.title,
+              row.reference,
+              row.status,
+              row.dateLabel,
+              `Amount: ${row.amount.toFixed(2)}`,
+              'This is the stored transaction record. It is not a generated PDF.',
+            ].join('\n'),
+          })}
+        >
+          Download receipt
+        </button>
+      }
     >
-      <Link to="/transactions" className="mb-6 inline-flex text-sm font-medium text-[#2458dc]">←  Back to transactions</Link>
+      {error && <p className="mb-6 text-sm text-[#896b24]">{error}</p>}
       <Metrics items={[
         { icon: 'arrow', label: 'Amount', value: money(row.amount, true), note: row.amount >= 0 ? 'GBP · incoming' : 'GBP · outgoing', green: row.amount > 0 },
-        { icon: 'shield', label: 'Status', value: row.status, note: pending ? 'Awaiting the next update' : 'Recorded on your account' },
+        { icon: 'shield', label: 'Status', value: statusLabel(row.status), note: pending ? 'Pending review' : 'Recorded on your account' },
         { icon: 'wallet', label: 'Account', value: row.account, note: data.portfolio.cashAccount.mask },
       ]} />
       <div className="mt-8 grid gap-6 xl:grid-cols-2">
@@ -448,7 +654,7 @@ export function TransactionDetailPage() {
             <Row label="Reference" value={row.reference} />
             <Row label="Account holder" value={data.account.displayName} />
             <Row label="Method" value={row.method || 'Bank transfer'} />
-            <Row label="Source bank" value={data.banking.bankName ? `${data.banking.bankName} · ${data.banking.accountNumberMasked}` : 'Linked bank'} />
+            <Row label="Source bank" value={data.banking.bankName ? `${data.banking.bankName} · ${data.banking.accountNumberMasked}` : 'Not linked'} />
             <Row label="Destination" value={row.investment || 'GBP cash account'} />
             <Row label="Recorded" value={row.dateLabel} />
           </dl>
@@ -481,53 +687,157 @@ function transactionKind(row: Transaction): 'interest' | 'withdrawal' | 'deposit
 }
 
 export function KycPage() {
-  const { data, setOverlay, openDocument, busy, actionError } = useWealth()
+  const { data } = useWealth()
+  const client = data?.session.role !== 'ADMIN'
+  const [record, setRecord] = useState<KycOverview | null>(null)
+  const [loaded, setLoaded] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [kind, setKind] = useState<string>(KYC_KINDS[0])
+  const [file, setFile] = useState<File | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [downloading, setDownloading] = useState('')
+  const [uploadOpen, setUploadOpen] = useState(false)
+  useEffect(() => {
+    if (!data || !client) return
+    let live = true
+    api.kyc()
+      .then((next) => { if (live) { setRecord(next); setError('') } })
+      .catch((cause: unknown) => { if (live) setError(cause instanceof ApiError ? cause.message : 'Unable to load verification.') })
+      .finally(() => { if (live) setLoaded(true) })
+    return () => { live = false }
+  }, [data, client])
   if (!data) return null
-  const documents = data.documents
-  const latest = documents[0]
+  const kyc = kycView(record)
+  async function upload() {
+    const issue = kycFileIssue(kind, file)
+    if (issue) {
+      setError(issue)
+      setNotice('')
+      return
+    }
+    if (!file) return
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      const result = await api.uploadKyc(kind, file)
+      setRecord(result.kyc)
+      setFile(null)
+      setUploadOpen(false)
+      setNotice(`${result.document.kindLabel} was submitted and is pending review. Reference ${result.reference}.`)
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : 'Unable to upload this file.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  async function downloadFile(id: string, name: string) {
+    setDownloading(id)
+    setError('')
+    try {
+      await api.downloadAttachment(`/kyc/documents/${encodeURIComponent(id)}/file`, name)
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : 'Unable to download this file.')
+    } finally {
+      setDownloading('')
+    }
+  }
+  const loading = Boolean(client && !loaded && !record && !error)
+  const latest = record?.documents[0]
   return (
     <Shell
       crumb="Identity verification"
       title="Identity verification"
       subtitle="Review your verification status and supporting documents."
-      actions={<button type="button" className="inline-flex h-11 items-center rounded-lg bg-[#2458dc] px-4 text-sm font-medium text-white" onClick={() => setOverlay({ type: 'upload' })}>Upload document</button>}
+      actions={client ? <button type="button" className="inline-flex h-11 w-full items-center justify-center rounded-lg bg-[#2458dc] px-4 text-sm font-medium text-white sm:w-auto" onClick={() => setUploadOpen(true)}>Upload document</button> : undefined}
     >
-      <div className="mb-8 rounded-xl border border-[#f3e7c3] bg-[#fbf4de] p-6">
-        <h2 className="text-base font-semibold text-[#896b24]">{documents.length ? 'Verification in progress' : 'Verification has not started'}</h2>
-        <p className="mt-2 text-sm text-[#896b24]">{documents.length ? 'The submitted documents are ready for review.' : 'Your account team records identity documents against this account.'}</p>
+      {loading && <p className="mb-6 text-sm text-[#67758c]">Loading verification…</p>}
+      <div className={`mb-8 rounded-xl border p-6 ${kyc.status === 'Approved' ? 'border-[#e3e8f0] bg-white' : kyc.status === 'Rejected' ? 'border-[#f3e7c3] bg-[#fbf4de]' : 'border-[#e3e8f0] bg-[#eef1f6]'}`}>
+        <h2 className="text-base font-semibold text-[#101b3e]">{kyc.bannerTitle}</h2>
+        <p className="mt-2 text-sm text-[#67758c]">{kyc.bannerBody}</p>
       </div>
+      {notice && <p className="mb-6 text-sm text-[#16816b]" role="status">{notice}</p>}
+      {error && <p className="mb-6 text-sm text-[#896b24]" role="alert">{error}</p>}
       <Metrics items={[
-        { icon: 'shield', label: 'Verification', value: documents.length ? 'In review' : data.account.status || 'Not started', note: 'Updated address document' },
-        { icon: 'file', label: 'Documents', value: String(documents.length), note: 'Documents supplied on this account' },
-        { icon: 'clock20', label: 'Last submitted', value: latest ? latest.title : 'None', note: latest?.subtitle || 'No document on file' },
+        { icon: 'shield', label: 'Verification', value: kyc.status === 'Pending review' ? 'In review' : kyc.status, note: latest?.kindLabel || 'Status stored on this account' },
+        { icon: 'file', label: 'Documents', value: kyc.suppliedLabel, note: kyc.suppliedNote },
+        { icon: 'clock20', label: 'Last submitted', value: kyc.lastSubmitted, note: latest?.kindLabel || 'No submission date on file' },
       ]} />
+      {uploadOpen && client && (
+        <form className="mt-8 rounded-xl border border-[#e3e8f0] bg-white p-6" onSubmit={(event) => { event.preventDefault(); void upload() }}>
+          <h2 className="font-display text-xl">Upload document</h2>
+          <p className="mt-1 text-sm text-[#67758c]">Add a supporting file to the record. PDF, JPEG, or PNG.</p>
+          <label className="mt-4 block text-sm font-medium">
+            Document category
+            <select className="mt-2 h-12 w-full rounded-lg border border-[#e3e8f0] px-3 font-normal" value={kind} onChange={(event) => setKind(event.target.value)}>
+              {KYC_KINDS.map((item) => <option key={item} value={item}>{item === 'PASSPORT' ? 'Passport' : item === 'DRIVING_LICENCE' ? 'Driving licence' : item === 'NATIONAL_ID' ? 'National identity card' : 'Proof of address'}</option>)}
+            </select>
+          </label>
+          <label className="mt-4 block text-sm font-medium">
+            Selected file
+            <input className="mt-2 block w-full text-sm font-normal" type="file" accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
+          </label>
+          {file && <p className="mt-2 text-xs text-[#67758c]">{file.name}</p>}
+          <div className="mt-4 flex gap-3">
+            <button type="button" className="inline-flex h-11 items-center rounded-lg border border-[#e3e8f0] px-4 text-sm font-medium text-[#2458dc]" onClick={() => setUploadOpen(false)}>Cancel</button>
+            <button type="submit" className="inline-flex h-11 items-center rounded-lg bg-[#2458dc] px-4 text-sm font-medium text-white disabled:opacity-50" disabled={busy}>{busy ? 'Uploading…' : 'Upload document'}</button>
+          </div>
+        </form>
+      )}
+      {!client && <p className="mt-8 text-sm text-[#67758c]">Administrators review uploads from the client record. This account cannot submit verification files.</p>}
       <div className="mt-8">
         <Card title="Verification checklist">
-          <div className="overflow-x-auto">
-            <div className="min-w-[720px]">
-              <Head columns={['REQUIREMENT', 'DOCUMENT', 'STATUS', '']} />
-              {documents.length === 0 && <p className="px-3 py-6 text-sm text-[#67758c]">No data to display</p>}
-              {documents.map((item) => (
-                <div key={item.slug} className="grid grid-cols-4 items-center border-b border-[#e3e8f0] py-4 text-xs">
-                  <span className="px-3 font-medium">{item.title}</span>
-                  <span className="px-3 text-[#67758c]">{item.subtitle}</span>
-                  <span className="px-3"><Status status={item.category || 'On file'} /></span>
-                  <button type="button" className="px-3 text-left font-medium text-[#2458dc] disabled:opacity-60" disabled={busy} onClick={() => void openDocument(item.slug)}>View</button>
-                </div>
-              ))}
-            </div>
+          <div className="flex flex-col gap-3 md:hidden">
+            {kyc.requirements.map((item) => (
+              <article key={item.requirement} className="rounded-xl border border-[#e3e8f0] p-4">
+                <h3 className="text-sm font-semibold">{item.requirement}</h3>
+                <dl className="mt-3 grid grid-cols-[7rem_1fr] gap-y-2 text-sm">
+                  <dt className="text-[#67758c]">Document</dt><dd>{item.document}</dd>
+                  <dt className="text-[#67758c]">Submitted</dt><dd>{item.submitted}</dd>
+                  <dt className="text-[#67758c]">Status</dt><dd>{item.status === 'Pending review' ? 'In review' : item.status}</dd>
+                </dl>
+              </article>
+            ))}
+          </div>
+          <div className="hidden md:block">
+            <Head columns={['REQUIREMENT', 'DOCUMENT', 'SUBMITTED', 'STATUS']} />
+            {kyc.requirements.map((item) => (
+              <div key={item.requirement} className="grid grid-cols-4 items-center border-b border-[#e3e8f0] py-4 text-xs">
+                <span className="px-3 font-medium">{item.requirement}</span>
+                <span className="px-3 text-[#67758c]">{item.document}</span>
+                <span className="px-3 text-[#67758c]">{item.submitted}</span>
+                <span className="px-3">{item.status === 'Pending review' ? 'In review' : item.status}</span>
+              </div>
+            ))}
           </div>
         </Card>
-        {busy && <p className="mt-3 text-sm text-[#67758c]">Opening document…</p>}
-        {actionError && <p className="mt-3 text-sm text-[#896b24]" role="alert">{actionError}</p>}
+      </div>
+      <div className="mt-6">
+        <Card title="Uploaded files">
+          {(record?.documents.length ?? 0) === 0 && <p className="text-sm text-[#67758c]">No identity files are stored for this account.</p>}
+          <ul className="divide-y divide-[#e3e8f0]">
+            {record?.documents.map((item) => (
+              <li key={item.documentId} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
+                <span>
+                  <span className="block font-medium">{item.kindLabel}</span>
+                  <span className="text-xs text-[#67758c]">{item.fileName} · {kycStatusLabel(item.status)} · {recordedWhen(item.uploadedAt)}{item.reason ? ` · ${item.reason}` : ''}</span>
+                </span>
+                <button type="button" className="text-sm font-medium text-[#2458dc] disabled:opacity-50" disabled={downloading === item.documentId} onClick={() => void downloadFile(item.documentId, item.fileName)}>
+                  {downloading === item.documentId ? 'Downloading…' : 'Download'}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Card>
       </div>
       <div className="mt-6">
         <Card title="Personal information">
-          <dl>
+          <dl className="grid gap-x-10 md:grid-cols-2">
             <Row label="Legal name" value={data.account.displayName} />
             <Row label="Date of birth" value={formatDob(data.account.dateOfBirth)} />
             <Row label="Nationality" value={data.account.country || 'Not recorded'} />
-            <Row label="Residence" value={[data.account.town, data.account.country].filter(Boolean).join(', ') || 'Not recorded'} />
+            <Row label="Residence" value={data.account.country || 'Not recorded'} />
           </dl>
         </Card>
       </div>
@@ -542,14 +852,15 @@ export function NotificationsPage() {
   const { data, markRead, actionError } = useWealth()
   if (!data) return null
   const items = data.notifications.items
+  const unread = data.notifications.unread
   return (
     <Shell
       crumb="Notifications"
       title="Notifications"
       subtitle="Updates about your accounts, documents and requests."
-      actions={<GhostButton onClick={() => void markRead()}>Mark all as read</GhostButton>}
+      actions={<GhostButton disabled={unread === 0} onClick={() => void markRead()}>Mark all as read</GhostButton>}
     >
-      <Card title="Latest updates" subtitle={data.notifications.unread > 0 ? `${data.notifications.unread} unread` : data.notifications.emptyCopy}>
+      <Card title="Latest updates" subtitle={items.length > 0 && unread > 0 ? `${unread} unread` : undefined}>
         {items.length === 0 && <p className="text-sm text-[#67758c]">{data.notifications.emptyCopy || 'No updates yet.'}</p>}
         <ul className="divide-y divide-[#e3e8f0]">
           {items.map((item) => (

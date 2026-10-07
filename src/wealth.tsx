@@ -1,5 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { api, ApiError, type Account, type Banking, type Bootstrap, type DocumentDetail, type FundingResult } from '@/lib/api'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { WealthContext } from '@/wealth-context'
+import { api, ApiError, unreachableServiceMessage, type Account, type Banking, type Bootstrap, type DocumentDetail, type FundingResult } from '@/lib/api'
 
 export type Overlay =
   | { type: 'none' }
@@ -32,13 +33,14 @@ export type Overlay =
 
 export type AuthState = 'loading' | 'anonymous' | 'ready' | 'error'
 
-type WealthValue = {
+export type WealthValue = {
   data: Bootstrap | null
   auth: AuthState
   loading: boolean
   error: string
   overlay: Overlay
   setOverlay: (overlay: Overlay) => void
+  restoreFocus: () => void
   close: () => void
   reload: () => Promise<void>
   depositAmount: number
@@ -61,8 +63,6 @@ type WealthValue = {
   actionError: string
 }
 
-const WealthContext = createContext<WealthValue | null>(null)
-
 export function WealthProvider({ children }: { children: ReactNode }) {
   const [data, setData] = useState<Bootstrap | null>(null)
   const [auth, setAuth] = useState<AuthState>('loading')
@@ -76,6 +76,24 @@ export function WealthProvider({ children }: { children: ReactNode }) {
   const [document, setDocument] = useState<DocumentDetail | null>(null)
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState('')
+  const focusTrigger = useRef<HTMLElement | null>(null)
+
+  const rememberTrigger = useCallback(() => {
+    if (focusTrigger.current) return
+    const active = globalThis.document.activeElement
+    if (active instanceof HTMLElement && active !== globalThis.document.body) focusTrigger.current = active
+  }, [])
+
+  const openOverlay = useCallback((next: Overlay) => {
+    if (next.type !== 'none') rememberTrigger()
+    setOverlay(next)
+  }, [rememberTrigger])
+
+  const restoreFocus = useCallback(() => {
+    const target = focusTrigger.current
+    focusTrigger.current = null
+    target?.focus()
+  }, [])
 
   const reload = useCallback(async () => {
     setError('')
@@ -94,7 +112,7 @@ export function WealthProvider({ children }: { children: ReactNode }) {
         setAuth('anonymous')
         setError('')
       } else {
-        setError(cause instanceof Error ? cause.message : 'Unable to load your account.')
+        setError(cause instanceof ApiError ? cause.message : unreachableServiceMessage(cause))
         setAuth((current) => (current === 'ready' ? 'ready' : 'error'))
       }
     } finally {
@@ -103,8 +121,29 @@ export function WealthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   useEffect(() => {
-    void reload()
-  }, [reload])
+    let live = true
+    void api.bootstrap()
+      .then((next) => {
+        if (!live) return
+        setData(next)
+        setDraft(next.account)
+        setBankDraft(next.banking)
+        setAuth('ready')
+        setLoading(false)
+      })
+      .catch((cause: unknown) => {
+        if (!live) return
+        const status = cause instanceof ApiError ? cause.status : 0
+        if (status === 401) {
+          setAuth('anonymous')
+        } else {
+          setError(cause instanceof ApiError ? cause.message : unreachableServiceMessage(cause))
+          setAuth('error')
+        }
+        setLoading(false)
+      })
+    return () => { live = false }
+  }, [])
 
   useEffect(() => {
     const onInactive = () => {
@@ -122,13 +161,29 @@ export function WealthProvider({ children }: { children: ReactNode }) {
 
   const close = () => setOverlay({ type: 'none' })
 
+  const openDocument = useCallback(async (slug: string) => {
+    rememberTrigger()
+    setBusy(true)
+    setActionError('')
+    try {
+      const detail = await api.document(slug)
+      setDocument(detail)
+      openOverlay({ type: 'document', slug })
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : 'Unable to open the document.')
+    } finally {
+      setBusy(false)
+    }
+  }, [openOverlay, rememberTrigger])
+
   const value = useMemo<WealthValue>(() => ({
     data,
     auth,
     loading,
     error,
     overlay,
-    setOverlay,
+    setOverlay: openOverlay,
+    restoreFocus,
     close,
     reload,
     depositAmount,
@@ -142,26 +197,16 @@ export function WealthProvider({ children }: { children: ReactNode }) {
     document,
     busy,
     actionError,
-    openDocument: async (slug) => {
-      setBusy(true)
-      setActionError('')
-      try {
-        const detail = await api.document(slug)
-        setDocument(detail)
-        setOverlay({ type: 'document', slug })
-      } catch (cause) {
-        setActionError(cause instanceof Error ? cause.message : 'Unable to open the document.')
-      } finally {
-        setBusy(false)
-      }
-    },
+    openDocument,
     saveProfile: async () => {
       if (!draft) return
       setBusy(true)
       setActionError('')
       try {
-        const result = await api.updateAccount(draft)
-        setOverlay({
+        const { email: _loginEmail, ...profile } = draft
+        void _loginEmail
+        const result = await api.updateAccount(profile)
+        openOverlay({
           type: 'saved',
           title: 'Changes saved',
           body: 'Your updated details are saved on your account.',
@@ -180,7 +225,7 @@ export function WealthProvider({ children }: { children: ReactNode }) {
       setActionError('')
       try {
         const result = await api.updateBanking(bankDraft)
-        setOverlay({
+        openOverlay({
           type: 'saved',
           title: 'Banking details saved',
           body: 'Your linked account details have been saved.',
@@ -194,42 +239,34 @@ export function WealthProvider({ children }: { children: ReactNode }) {
       }
     },
     submitDeposit: async () => {
-      if (data?.session.role !== 'ADMIN') {
-        setActionError('Your account team records deposits. Client accounts cannot submit them.')
-        setOverlay({ type: 'review-deposit' })
-        return
-      }
-      setOverlay({ type: 'processing', kind: 'deposit' })
+      if (data?.session.role !== 'ADMIN') return
+      openOverlay({ type: 'processing', kind: 'deposit' })
       setBusy(true)
       setActionError('')
       try {
         const result = await api.deposit(depositAmount)
-        setOverlay({ type: 'deposit-success', result })
+        openOverlay({ type: 'deposit-success', result })
         await reload()
       } catch (cause) {
         setActionError(fundingError(cause, 'Unable to submit the deposit.'))
-        setOverlay({ type: 'review-deposit' })
+        openOverlay({ type: 'review-deposit' })
       } finally {
         setBusy(false)
       }
     },
     submitWithdrawal: async () => {
-      if (data?.session.role !== 'ADMIN') {
-        setActionError('Your account team records withdrawals. Client accounts cannot submit them.')
-        setOverlay({ type: 'review-withdrawal' })
-        return
-      }
-      setOverlay({ type: 'processing', kind: 'withdrawal' })
+      if (data?.session.role !== 'ADMIN') return
+      openOverlay({ type: 'processing', kind: 'withdrawal' })
       setBusy(true)
       setActionError('')
       try {
         const result = await api.withdraw(withdrawAmount)
-        setOverlay({ type: 'withdrawal-success', result })
+        openOverlay({ type: 'withdrawal-success', result })
         await reload()
       } catch (cause) {
         const code = cause instanceof ApiError ? cause.code : undefined
         setActionError(fundingError(cause, 'Unable to submit the withdrawal.'))
-        setOverlay(code === 'INSUFFICIENT_CASH' ? { type: 'insufficient' } : { type: 'review-withdrawal' })
+        openOverlay(code === 'INSUFFICIENT_CASH' ? { type: 'insufficient' } : { type: 'review-withdrawal' })
       } finally {
         setBusy(false)
       }
@@ -244,12 +281,14 @@ export function WealthProvider({ children }: { children: ReactNode }) {
       }
     },
     logout: async () => {
+      const to = data?.session.role === 'ADMIN' ? '/admin/signed-out' : '/signed-out'
       try {
         await api.logout()
       } catch (cause) {
         const status = cause instanceof ApiError ? cause.status : 0
         if (status !== 401) return false
       }
+      sessionStorage.setItem('citi-after-sign-out', to)
       sessionStorage.removeItem('citi-had-session')
       sessionStorage.removeItem('citi-workspace')
       setData(null)
@@ -260,18 +299,11 @@ export function WealthProvider({ children }: { children: ReactNode }) {
       setActionError('')
       return true
     },
-  }), [actionError, auth, bankDraft, busy, data, depositAmount, document, draft, error, loading, overlay, reload, withdrawAmount])
+  }), [actionError, auth, bankDraft, busy, data, depositAmount, document, draft, error, loading, openDocument, openOverlay, overlay, reload, restoreFocus, withdrawAmount])
 
   return <WealthContext.Provider value={value}>{children}</WealthContext.Provider>
 }
 
 function fundingError(cause: unknown, fallback: string) {
-  if (cause instanceof ApiError && cause.status === 403) return 'Your account team records this transfer. Client accounts cannot submit it.'
   return cause instanceof Error ? cause.message : fallback
-}
-
-export function useWealth() {
-  const value = useContext(WealthContext)
-  if (!value) throw new Error('useWealth must be used within WealthProvider')
-  return value
 }

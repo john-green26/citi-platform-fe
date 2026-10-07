@@ -1,12 +1,14 @@
 import { useState } from 'react'
+import { api, ApiError } from '@/lib/api'
 import { useNavigate } from 'react-router-dom'
 import { FigmaIcon } from '@/components/FigmaIcon'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Logo } from '@/components/Logo'
 import { money } from '@/lib/format'
-import { internalPath, membershipLabel, positiveAmounts } from '@/lib/portal'
-import { useWealth } from '@/wealth'
+import { accountActionMessage, internalPath, membershipLabel, positiveAmounts, statusLabel } from '@/lib/portal'
+import { AccountAlert } from '@/components/AccountAlert'
+import { useWealth } from '@/wealth-context'
 
 const quickLinks = [
   ['Dashboard', '/'],
@@ -40,7 +42,13 @@ export function Overlays() {
     <>
       {overlay.type === 'mobile-nav' && <MobileNav />}
       <Dialog open={open} onOpenChange={(next) => !next && close()}>
-        <DialogContent className={overlay.type === 'document' ? 'w-[min(620px,calc(100%-32px))]' : undefined}>
+        <DialogContent
+          className={overlay.type === 'document' ? 'w-[min(620px,calc(100%-32px))]' : overlay.type.endsWith('success') || overlay.type === 'saved' || overlay.type === 'review-deposit' || overlay.type === 'review-withdrawal' || overlay.type === 'sessions' ? 'w-[min(420px,calc(100%-32px))]' : undefined}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault()
+            wealth.restoreFocus()
+          }}
+        >
           {overlay.type === 'search' && (
             <>
               <DialogTitle>Quick navigation</DialogTitle>
@@ -66,7 +74,7 @@ export function Overlays() {
                 ))}
               </div>
               <div className="mt-5 flex flex-col gap-2">
-                <Button variant="outline" onClick={() => void wealth.markRead()}>Mark all as read</Button>
+                <Button variant="outline" disabled={data.notifications.unread === 0} onClick={() => void wealth.markRead()}>Mark all as read</Button>
                 {wealth.actionError && <p className="text-sm text-[#896b24]" role="alert">{wealth.actionError}</p>}
                 <Button variant="ghost" onClick={close}>Done</Button>
               </div>
@@ -80,7 +88,6 @@ export function Overlays() {
                 {[
                   ['Account details', '/account'],
                   ['Documents', '/documents'],
-                  ['Banking details', '/banking'],
                   ['Security', '/security'],
                 ].map(([label, to]) => (
                   <Button key={to} variant="ghost" className="justify-start" onClick={() => { close(); navigate(to) }}>{label}</Button>
@@ -101,37 +108,16 @@ export function Overlays() {
               </div>
             </>
           )}
-          {overlay.type === 'sessions' && (
-            <>
-              <DialogTitle>Sign out other devices</DialogTitle>
-              <DialogDescription>Only this browser session is recorded for your account.</DialogDescription>
-              <p className="mt-4 text-sm text-[#67758c]">Other devices are not stored on this portal, so there is nothing else to sign out. You can still log out of this browser.</p>
-              <div className="mt-6 flex gap-3">
-                <Button onClick={() => void signOut('/signed-out')}>Log out this browser</Button>
-                {logoutError && <p className="text-sm text-[#896b24]" role="alert">{logoutError}</p>}
-                <Button variant="ghost" onClick={close}>Cancel</Button>
-              </div>
-            </>
-          )}
-          {overlay.type === 'export' && (
-            <>
-              <DialogTitle>Export statement</DialogTitle>
-              <DialogDescription>Statements are prepared as account documents.</DialogDescription>
-              <p className="mt-4 text-sm text-[#67758c]">Open Documents to download the latest statement prepared for this account.</p>
-              <div className="mt-6 flex gap-3">
-                <Button onClick={() => { close(); navigate('/documents') }}>View documents</Button>
-                <Button variant="ghost" onClick={close}>Cancel</Button>
-              </div>
-            </>
-          )}
+          {overlay.type === 'sessions' && <EndOtherSessions />}
+          {overlay.type === 'export' && <StatementDownload />}
           {overlay.type === 'upload' && (
             <>
-              <DialogTitle>Upload document</DialogTitle>
-              <DialogDescription>Identity documents are recorded by your account team.</DialogDescription>
-              <p className="mt-4 text-sm text-[#67758c]">This portal does not accept a file upload. Ask your account team to add the document, then review it under Documents.</p>
+              <DialogTitle>Upload a verification file</DialogTitle>
+              <DialogDescription>Identity files are submitted on the verification page.</DialogDescription>
+              <p className="mt-4 text-sm text-[#67758c]">Choose a document type and attach a PDF, JPEG, or PNG. Account statements stay under Documents.</p>
               <div className="mt-6 flex gap-3">
-                <Button onClick={() => { close(); navigate('/documents') }}>View documents</Button>
-                <Button variant="ghost" onClick={close}>Cancel</Button>
+                <Button onClick={() => { close(); navigate('/kyc') }}>Go to verification</Button>
+                <Button variant="ghost" onClick={close}>Close</Button>
               </div>
             </>
           )}
@@ -151,6 +137,7 @@ export function Overlays() {
                 <Row label="Growth to date" value={money(document.growthToDate)} />
               </dl>
               <p className="mt-6 text-xs text-[#67758c]">{document.disclaimer}</p>
+              <DocumentPdf slug={document.slug} title={document.title} />
             </>
           )}
           {overlay.type === 'choose-deposit' && <AmountPicker kind="deposit" />}
@@ -177,32 +164,36 @@ export function Overlays() {
             <>
               <DialogTitle>Sending your request</DialogTitle>
               <DialogDescription>
-                {overlay.kind === 'deposit' ? 'Adding the amount to your available cash.' : 'Taking the amount from your available cash.'}
+                {processingCopy(overlay.kind)}
               </DialogDescription>
               <p className="mt-6 text-sm text-[#67758c]">Please wait a moment…</p>
             </>
           )}
           {overlay.type === 'deposit-success' && (
             <Success
-              title="Deposit complete"
-              body="The amount has been added to your available cash."
+              title={pendingResult(overlay.result.status) ? 'Deposit pending review' : 'Deposit recorded'}
+              body={pendingResult(overlay.result.status)
+                ? 'The deposit is pending review. Available cash changes when it is completed.'
+                : 'The deposit is recorded on the cash account.'}
               rows={[
-                ['Status', overlay.result.status],
+                ['Status', statusLabel(overlay.result.status)],
                 ['Reference', overlay.result.reference],
                 ['Amount', money(overlay.result.amount)],
-                ['Method', overlay.result.method],
+                ['Available cash', money(overlay.result.cashAfter)],
               ]}
             />
           )}
           {overlay.type === 'withdrawal-success' && (
             <Success
-              title="Withdrawal complete"
-              body="The amount has been taken from your available cash."
+              title={pendingResult(overlay.result.status) ? 'Withdrawal pending review' : 'Withdrawal recorded'}
+              body={pendingResult(overlay.result.status)
+                ? 'The withdrawal is pending review. Available cash changes when it is completed.'
+                : 'The withdrawal is recorded on the cash account.'}
               rows={[
-                ['Status', overlay.result.status],
+                ['Status', statusLabel(overlay.result.status)],
                 ['Reference', overlay.result.reference],
                 ['Amount', money(overlay.result.amount)],
-                ['Method', overlay.result.method],
+                ['Available cash', money(overlay.result.cashAfter)],
               ]}
             />
           )}
@@ -211,9 +202,9 @@ export function Overlays() {
           )}
           {overlay.type === 'insufficient' && (
             <>
-              <DialogTitle>Amount exceeds available cash</DialogTitle>
+              <DialogTitle>Insufficient cash</DialogTitle>
               <DialogDescription>
-                You have {money(data?.portfolio.summary.availableCash ?? 0)} available. Choose a lower amount or use your full balance.
+                Available cash is {money(data?.portfolio.summary.availableCash ?? 0)}. Choose a lower amount.
               </DialogDescription>
               <div className="mt-6 flex flex-col gap-2">
                 <Button onClick={() => setOverlay({ type: 'choose-withdrawal' })}>Choose another amount</Button>
@@ -244,42 +235,139 @@ function MobileNav() {
   const [logoutError, setLogoutError] = useState('')
   if (!data) return null
   const links = [
-    ['Dashboard', '/'],
     ['Portfolio', '/portfolio'],
     ['Assets', '/assets'],
     ['Investments', '/investments'],
     ['Funds', '/funds'],
     ['Transactions', '/transactions'],
-    ['KYC', '/kyc'],
     ['Documents', '/documents'],
-    ['Notifications', '/notifications'],
     ['Profile', '/account'],
     ['Security', '/security'],
-    ['Settings', '/settings'],
   ] as const
   return (
     <div className="fixed inset-0 z-50 overflow-auto bg-white p-6 lg:hidden">
       <div className="flex items-center justify-between">
         <Logo tone="blue" />
-        <button type="button" className="text-sm text-[#2458dc]" onClick={close}>Close</button>
+        <button type="button" className="text-sm font-medium text-[#2458dc]" onClick={close}>Close</button>
       </div>
-      <div className="mt-8 flex items-center gap-3">
-        <span className="flex size-11 items-center justify-center rounded-2xl bg-[#f5f7fb] text-sm">{data.account.initials}</span>
-        <div>
-          <p className="font-medium">{data.account.shortName}</p>
-          <p className="text-xs text-[#67758c]">Personal account · {data.portfolio.cashAccount.mask}</p>
-        </div>
-      </div>
-      <p className="mt-3 text-xs tracking-[0.7px] text-[#896b24]">{membershipLabel(data.account.membership)}</p>
-      <p className="mt-1 text-xs text-[#67758c]">{data.account.email}</p>
-      <div className="mt-6 flex flex-col">
+      <p className="mt-6 text-xs tracking-[0.7px] text-[#896b24]">{membershipLabel(data.account.membership)}</p>
+      <div className="mt-4 flex flex-col">
         {links.map(([label, to]) => (
           <button key={to} type="button" className="h-12 text-left text-sm" onClick={() => { close(); navigate(to) }}>{label}</button>
         ))}
         <button type="button" className="h-12 text-left text-sm" onClick={() => { void logout().then((signedOut) => { if (signedOut) { close(); navigate('/signed-out') } else setLogoutError('Unable to sign out. You are still signed in.') }) }}>Log out</button>
         {logoutError && <p className="text-sm text-[#896b24]" role="alert">{logoutError}</p>}
       </div>
-      <Button variant="outline" className="mt-4 w-full" onClick={close}>Close menu</Button>
+    </div>
+  )
+}
+
+function processingCopy(kind: 'deposit' | 'withdrawal'): string {
+  return kind === 'deposit'
+    ? 'Recording the deposit. It stays pending review until it is completed.'
+    : 'Recording the withdrawal. It stays pending review until it is completed.'
+}
+
+function EndOtherSessions() {
+  const { close } = useWealth()
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState('')
+  const [error, setError] = useState('')
+  async function endOthers() {
+    setBusy(true)
+    setError('')
+    try {
+      const result = await api.revokeOtherSessions()
+      const count = result.revoked
+      setNote(count === 0
+        ? 'No other sessions were signed in. This device stays signed in.'
+        : `Signed out ${count} other session${count === 1 ? '' : 's'}. This device stays signed in.`)
+    } catch (cause) {
+      const code = cause instanceof ApiError ? cause.code : undefined
+      const message = cause instanceof Error ? cause.message : undefined
+      setError(accountActionMessage(code, message, 'Unable to sign out other devices.'))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <>
+      <span className="mb-4 flex size-14 items-center justify-center rounded-2xl bg-[#f5f7fb] text-[#67758c]"><FigmaIcon name="shield" /></span>
+      <DialogTitle>End other sessions?</DialogTitle>
+      <DialogDescription>You’ll stay signed in on this device. Other devices will need to sign in again.</DialogDescription>
+      {note && <p className="mt-4 text-sm text-[#16816b]" role="status">{note}</p>}
+      {error && <div className="mt-4"><AccountAlert code={undefined} message={error} /></div>}
+      <div className="mt-6 flex gap-3">
+        <Button variant="outline" className="flex-1" onClick={close}>{note ? 'Done' : 'Cancel'}</Button>
+        {!note && <Button className="flex-1" disabled={busy} onClick={() => void endOthers()}>{busy ? 'Signing out…' : 'End other sessions'}</Button>}
+      </div>
+    </>
+  )
+}
+
+function pendingResult(status: string): boolean {
+  return /pending/i.test(status)
+}
+
+function StatementDownload() {
+  const wealth = useWealth()
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [done, setDone] = useState(false)
+  async function download() {
+    setBusy(true)
+    setError('')
+    setDone(false)
+    try {
+      await api.downloadPdf('/statements/latest', 'statement.pdf')
+      setDone(true)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to download this statement.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <>
+      <DialogTitle>Download statement</DialogTitle>
+      <DialogDescription>Download the latest statement prepared from this account.</DialogDescription>
+      <p className="mt-4 text-sm text-[#67758c]">The file is a PDF of the balances and ledger recorded on your account.</p>
+      {done && <p className="mt-3 text-sm text-[#16816b]" role="status">The statement downloaded.</p>}
+      {error && <p className="mt-3 text-sm text-[#896b24]" role="alert">{error}</p>}
+      <div className="mt-6 flex gap-3">
+        <Button disabled={busy} onClick={() => void download()}>{busy ? 'Preparing…' : 'Download PDF'}</Button>
+        <Button variant="ghost" onClick={wealth.close}>Cancel</Button>
+      </div>
+    </>
+  )
+}
+
+function DocumentPdf({ slug, title }: { slug: string; title: string }) {
+  const { close } = useWealth()
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [done, setDone] = useState(false)
+  async function download() {
+    setBusy(true)
+    setError('')
+    setDone(false)
+    try {
+      await api.downloadPdf(`/documents/${encodeURIComponent(slug)}/pdf`, `${slug}.pdf`)
+      setDone(true)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to download this document.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="mt-6 flex flex-col gap-3">
+      {done && <p className="text-sm text-[#16816b]" role="status">{title} downloaded.</p>}
+      {error && <p className="text-sm text-[#896b24]" role="alert">{error}</p>}
+      <div className="flex gap-3">
+        <Button disabled={busy} onClick={() => void download()}>{busy ? 'Preparing…' : 'Download PDF'}</Button>
+        <Button variant="ghost" onClick={close}>Close</Button>
+      </div>
     </div>
   )
 }
@@ -407,31 +495,24 @@ function ChoiceList({
 
 function Review({ kind }: { kind: 'deposit' | 'withdrawal' }) {
   const wealth = useWealth()
-  const cash = wealth.data?.portfolio.summary.availableCash ?? 0
   const amount = kind === 'deposit' ? wealth.depositAmount : wealth.withdrawAmount
-  const after = kind === 'deposit' ? cash + amount : cash - amount
-  const canSubmit = wealth.data?.session.role === 'ADMIN'
+  const mask = wealth.data?.portfolio.cashAccount.mask || '••••'
   return (
     <>
-      <p className="text-[11px] font-medium text-[#2458dc]">STEP 2 · REVIEW REQUEST</p>
+      <p className="text-[11px] font-medium tracking-wide text-[#67758c]">STEP 2 · REVIEW REQUEST</p>
       <DialogTitle className="mt-3">{kind === 'deposit' ? 'Review deposit' : 'Review withdrawal'}</DialogTitle>
-      <DialogDescription>{canSubmit ? 'Check the details before confirming your request.' : 'Your account team records this transfer.'}</DialogDescription>
-      <dl className="mt-6 grid gap-3 text-sm">
+      <DialogDescription>Confirm the amount, account, and method. The record stays pending review until it is completed.</DialogDescription>
+      <dl className="mt-6 grid gap-3 rounded-xl bg-[#f5f7fb] p-4 text-sm">
         <Row label="Amount" value={money(amount)} />
-        <Row label="Account" value={wealth.data?.portfolio.cashAccount.label ?? 'Cash account'} />
-        <Row label={kind === 'deposit' ? 'Method' : 'Destination'} value={kind === 'deposit' ? 'Bank transfer' : `Linked bank · ${wealth.data?.banking.accountNumberMasked || 'not added yet'}`} />
-        {canSubmit && <Row label="Status after confirmation" value="Completed" />}
-        {canSubmit && <Row label="Cash after completion" value={money(after)} />}
+        <Row label="Account" value={`Cash · ${mask}`} />
+        <Row label="Method" value="Bank transfer" />
+        <Row label="Status" value="Pending review" />
       </dl>
-      {canSubmit && <p className="mt-4 text-xs text-[#67758c]">Your available cash updates as soon as you confirm.</p>}
-      {wealth.actionError && <p className="mt-3 text-sm text-[#896b24]" role="alert">{wealth.actionError}</p>}
-      {canSubmit ? (
-        <Button className="mt-5 w-full" disabled={wealth.busy || amount < 0.01} onClick={() => void (kind === 'deposit' ? wealth.submitDeposit() : wealth.submitWithdrawal())}>
-          {wealth.busy ? 'Sending…' : 'Confirm request'}
-        </Button>
-      ) : (
-        <p className="mt-5 text-sm text-[#67758c]">Your account team records this transfer. Client accounts cannot submit it.</p>
-      )}
+      {wealth.actionError && <div className="mt-4"><AccountAlert message={wealth.actionError} /></div>}
+      <Button className="mt-5 w-full" disabled={wealth.busy || amount < 0.01} onClick={() => void (kind === 'deposit' ? wealth.submitDeposit() : wealth.submitWithdrawal())}>
+        {wealth.busy ? 'Sending…' : kind === 'deposit' ? 'Confirm deposit' : 'Confirm withdrawal'}
+      </Button>
+      <button type="button" className="mt-3 w-full text-center text-sm font-medium text-[#2458dc]" onClick={() => wealth.setOverlay({ type: 'none' })}>Back to details</button>
     </>
   )
 }
@@ -440,6 +521,7 @@ function Success({ title, body, rows }: { title: string; body: string; rows: [st
   const { close } = useWealth()
   return (
     <>
+      <span className="mb-5 flex size-12 items-center justify-center rounded-2xl bg-[#eaf7f1] text-[#16816b]"><FigmaIcon name="check" /></span>
       <DialogTitle>{title}</DialogTitle>
       <DialogDescription>{body}</DialogDescription>
       <dl className="mt-6 grid gap-3 text-sm">
@@ -447,8 +529,7 @@ function Success({ title, body, rows }: { title: string; body: string; rows: [st
           <Row key={label} label={label} value={value} />
         ))}
       </dl>
-      <p className="mt-4 text-xs text-[#67758c]">Saved to your account.</p>
-      <Button className="mt-5" onClick={close}>Done</Button>
+      <Button className="mt-6 w-full" onClick={close}>Done</Button>
     </>
   )
 }

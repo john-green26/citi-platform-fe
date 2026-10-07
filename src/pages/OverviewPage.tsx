@@ -4,8 +4,8 @@ import { AllocationDonut, PerformanceChart } from '@/components/Charts'
 import { FigmaIcon, type FigmaIconName } from '@/components/FigmaIcon'
 import { Shell } from '@/components/Shell'
 import { money, moneyWhole } from '@/lib/format'
-import { isSettledStatus } from '@/lib/portal'
-import { useWealth } from '@/wealth'
+import { isSettledStatus, statusLabel, summaryBuckets } from '@/lib/portal'
+import { useWealth } from '@/wealth-context'
 
 export function OverviewPage() {
   const { data, setOverlay } = useWealth()
@@ -17,16 +17,17 @@ export function OverviewPage() {
   const recent = data.transactions.filter((row) => row.recent).slice(0, 3)
   const deposits = data.transactions.filter((row) => row.deposit)
   const name = data.account.firstName
+  const groups = summaryBuckets(data.portfolio.investments)
   const cards = [
     { key: 'total', name: 'Invested total', value: summary.activelyInvested, note: 'Portfolio growth', amount: summary.growthToDate, to: '/portfolio', action: 'View portfolio' },
-    ...data.portfolio.investments.map((item) => ({
-      key: item.key,
-      name: item.name,
-      value: item.currentValue,
-      note: item.profitLabel,
-      amount: item.profit,
-      to: `/investments/${item.key}`,
-      action: 'View account',
+    ...groups.map((group) => ({
+      key: group.key,
+      name: group.name,
+      value: group.value,
+      note: group.note,
+      amount: group.profit,
+      to: `/investments/${group.key}`,
+      action: 'View holdings',
     })),
   ]
 
@@ -34,7 +35,7 @@ export function OverviewPage() {
     <Shell
       crumb={empty ? `Welcome, ${name}` : 'Portfolio overview'}
       title={empty ? `Welcome, ${name}` : 'Portfolio overview'}
-      subtitle={empty ? 'Your account is ready. Start with your first deposit.' : (
+      subtitle={empty ? (data.session.role === 'ADMIN' ? 'Your account is ready.' : 'Your account is ready. Contact your account manager when you want to add funds.') : (
         <>
           <span className="lg:hidden">Welcome back, {name}</span>
           <span className="hidden lg:inline">Welcome back, {name}. Here’s your wealth at a glance.</span>
@@ -42,10 +43,12 @@ export function OverviewPage() {
       )}
       actions={
         <div className="hidden items-center gap-4 lg:flex">
-          {!empty && (
-            <Link to="/withdraw" className="flex h-11 items-center justify-center rounded-lg border border-[#e3e8f0] bg-white px-4 text-sm font-medium text-[#2458dc]">Withdraw</Link>
+          {data.session.role === 'ADMIN' && (
+            <>
+              <Link to="/admin/funds/add?mode=withdrawal" className="flex h-11 items-center justify-center rounded-lg border border-[#e3e8f0] bg-white px-4 text-sm font-medium text-[#2458dc]">Withdraw</Link>
+              <Link to="/admin/funds/add" className="flex h-11 items-center justify-center rounded-lg bg-[#2458dc] px-4 text-sm font-medium text-white">Add funds</Link>
+            </>
           )}
-          <Link to="/add-funds" className="flex h-11 items-center justify-center rounded-lg bg-[#2458dc] px-4 text-sm font-medium text-white">Add funds</Link>
         </div>
       }
     >
@@ -57,18 +60,21 @@ export function OverviewPage() {
           <BalanceRow label="Growth to date" value={money(summary.growthToDate)} green={summary.growthToDate > 0} />
           <BalanceRow label="Projected returns" value={money(summary.projectedReturns)} green={summary.projectedReturns > 0} />
           <p className="text-xs text-[#67758c]">Available cash: {money(summary.availableCash)}</p>
-          <p className="text-[11px] leading-[15px] font-medium text-[#67758c]">Design concept · Sample data</p>
         </section>
-        <div className="grid grid-cols-2 gap-3">
-          <Link to="/add-funds" className="flex h-11 items-center justify-center gap-2 rounded-lg bg-[#2458dc] text-sm font-medium text-white">
-            <FigmaIcon name="plus" />
-            Add funds
-          </Link>
-          <Link to="/withdraw" className="flex h-11 items-center justify-center gap-2 rounded-lg border border-[#e3e8f0] bg-white text-sm font-medium text-[#2458dc]">
-            <FigmaIcon name="up20" />
-            Withdraw
-          </Link>
-        </div>
+        {data.session.role === 'ADMIN' ? (
+          <div className="grid grid-cols-2 gap-3">
+            <Link to="/admin/funds/add" className="flex h-11 items-center justify-center gap-2 rounded-lg bg-[#2458dc] text-sm font-medium text-white">
+              <FigmaIcon name="plus" />
+              Add funds
+            </Link>
+            <Link to="/admin/funds/add?mode=withdrawal" className="flex h-11 items-center justify-center gap-2 rounded-lg border border-[#e3e8f0] bg-white text-sm font-medium text-[#2458dc]">
+              <FigmaIcon name="up20" />
+              Withdraw
+            </Link>
+          </div>
+        ) : (
+          <Link to="/funds" className="flex h-11 items-center justify-center rounded-lg border border-[#e3e8f0] bg-white text-sm font-medium text-[#2458dc]">Contact your account manager</Link>
+        )}
         {!empty && (
           <section className="rounded-xl border border-[#e3e8f0] bg-white p-5">
             <div className="flex items-center justify-between">
@@ -145,8 +151,8 @@ export function OverviewPage() {
           <section className="mt-8 rounded-xl border border-[#e3e8f0] bg-white px-6 py-14 text-center">
             <h2 className="font-display text-[32px] leading-[45px]">Your next chapter starts here</h2>
             <p className="mx-auto mt-3 max-w-xl text-sm text-[#67758c]">Your balances and activity will appear here.</p>
-            <Link to="/add-funds" className="mt-6 inline-flex h-11 items-center rounded-lg bg-[#2458dc] px-4 text-sm font-medium text-white">Make your first deposit</Link>
-            <p className="mt-4 text-xs text-[#67758c]">Need a hand? Your account team can guide you.</p>
+            <Link to={data.session.role === 'ADMIN' ? '/admin/funds/add' : '/funds'} className="mt-6 inline-flex h-11 items-center rounded-lg bg-[#2458dc] px-4 text-sm font-medium text-white">{data.session.role === 'ADMIN' ? 'Add funds' : 'Contact your account manager'}</Link>
+            <p className="mt-4 text-xs text-[#67758c]">Your account manager arranges deposits. This portal shows the result.</p>
           </section>
         ) : (
           <section className="mt-8 grid grid-cols-[minmax(0,728fr)_minmax(280px,392fr)] gap-6">
@@ -172,7 +178,7 @@ export function OverviewPage() {
             <div className="flex h-[310px] flex-col gap-3 rounded-xl border border-[#e3e8f0] bg-white p-6">
               <div>
                 <h2 className="font-display text-xl leading-7">Asset allocation</h2>
-                <p className="text-xs text-[#67758c]">A balanced view of your accounts</p>
+                <p className="text-xs text-[#67758c]">{data.portfolio.allocationScope || 'Nonzero balances, including cash, as a share of total portfolio value'}</p>
               </div>
               <div className="flex h-40 items-center gap-3">
                 <div className="relative size-[132px] shrink-0">
@@ -184,7 +190,7 @@ export function OverviewPage() {
                   />
                   <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
                     <span className="font-display text-xl leading-7">{data.portfolio.allocation.length}</span>
-                    <span className="text-[11px] font-medium text-[#67758c]">accounts</span>
+                    <span className="text-[11px] font-medium text-[#67758c]">balances</span>
                   </div>
                 </div>
                 <div className="flex flex-1 flex-col gap-2">
@@ -277,7 +283,7 @@ export function SummaryStrip({ summary, className = '' }: { summary: { currentBa
     ['Projected returns', money(summary.projectedReturns), summary.projectedReturns > 0],
   ] as const
   return (
-    <div className={`grid gap-6 sm:grid-cols-2 xl:grid-cols-4 ${className}`}>
+    <div className={`hidden gap-6 lg:grid lg:grid-cols-2 xl:grid-cols-4 ${className}`}>
       {items.map(([label, value, green]) => (
         <div key={label} className="flex h-[88px] flex-col justify-center gap-2 py-3">
           <p className="text-xs leading-[17px] text-[#67758c]">{label}</p>
@@ -319,5 +325,5 @@ export function ActivityTable({ rows, onOpen }: { rows: { reference: string; tit
 
 export function Status({ status }: { status: string }) {
   const complete = isSettledStatus(status)
-  return <span className={`inline-flex h-6 w-fit items-center rounded-lg px-2 text-[11px] leading-[15px] font-medium ${complete ? 'bg-[#eaf7f1] text-[#16816b]' : 'bg-[#fbf4de] text-[#896b24]'}`}>{status}</span>
+  return <span className={`inline-flex h-6 w-fit items-center rounded-lg px-2 text-[11px] leading-[15px] font-medium ${complete ? 'bg-[#eaf7f1] text-[#16816b]' : 'bg-[#fbf4de] text-[#896b24]'}`}>{statusLabel(status)}</span>
 }

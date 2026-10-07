@@ -10,12 +10,14 @@ export function Dialog(props: ComponentProps<typeof DialogPrimitive.Root>) {
 export function DialogContent({
   className,
   children,
+  onCloseAutoFocus,
   ...props
 }: ComponentProps<typeof DialogPrimitive.Content>) {
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-[#101b3e]/40" />
       <DialogPrimitive.Content
+        onCloseAutoFocus={onCloseAutoFocus}
         className={cn(
           'fixed top-1/2 left-1/2 z-50 max-h-[calc(100%-32px)] w-[min(520px,calc(100%-32px))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl bg-white p-6 pr-12 text-[#1b2846] shadow-xl focus:outline-none sm:p-8 sm:pr-14',
           className,

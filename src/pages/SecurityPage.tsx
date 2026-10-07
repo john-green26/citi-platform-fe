@@ -1,67 +1,56 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { FigmaIcon } from '@/components/FigmaIcon'
 import { Logo } from '@/components/Logo'
 import { Shell } from '@/components/Shell'
 import { Button } from '@/components/ui/button'
+import { MfaPanel } from '@/components/MfaPanel'
 import { api } from '@/lib/api'
-import { useWealth } from '@/wealth'
-
-type SecurityPrefs = { twoStep: boolean; alerts: boolean }
-
-function loadSecurity(): SecurityPrefs {
-  try {
-    const raw = localStorage.getItem('citi-security')
-    return raw ? { ...{ twoStep: true, alerts: true }, ...JSON.parse(raw) as SecurityPrefs } : { twoStep: true, alerts: true }
-  } catch {
-    return { twoStep: true, alerts: true }
-  }
-}
+import { passwordIssue } from '@/lib/portal'
+import { useWealth } from '@/wealth-context'
 
 export function SecurityPage() {
   const { data, setOverlay } = useWealth()
-  const [prefs, setPrefs] = useState<SecurityPrefs>(loadSecurity)
   if (!data) return null
   const phone = data.account.mobilePhone ? `Mobile ending ${data.account.mobilePhone.slice(-4)}` : 'Not recorded'
-  function save() {
-    localStorage.setItem('citi-security', JSON.stringify(prefs))
-    setOverlay({ type: 'saved', title: 'Security preferences saved', body: 'Your sign-in preferences are saved on this device.', reference: 'SEC-LOCAL' })
-  }
   return (
     <Shell crumb="Security" title="Security" subtitle="Manage your password, verification and signed-in devices." actions={<Link to="/security/password" className="inline-flex h-11 items-center rounded-lg bg-[#2458dc] px-4 text-sm font-medium text-white">Change password</Link>}>
       <section className="rounded-xl border border-[#e3e8f0] bg-white p-6">
         <h2 className="font-display text-xl">Account protection</h2>
         <dl className="mt-4">
-          <Row label="Password" value="Last updated on this account" />
-          <Row label="Two-step verification" value={prefs.twoStep ? 'On this device' : 'Off on this device'} />
+          <Row label="Password" value="Not recorded" />
+          <Row label="Two-step verification" value={data.session.mfa?.enrolled ? 'Enabled' : 'Off'} />
           <Row label="Verified email" value={data.account.email} />
           <Row label="Recovery contact" value={phone} />
         </dl>
       </section>
+      <MfaPanel />
       <section className="mt-6 rounded-xl border border-[#e3e8f0] bg-white p-6">
-        <h2 className="font-display text-xl">Sign-in protection</h2>
-        <Preference title="Two-step verification" body="Saved on this device only. Sign-in still uses your email and password." on={prefs.twoStep} onToggle={() => setPrefs((current) => ({ ...current, twoStep: !current.twoStep }))} />
-        <Preference title="Sign-in alerts" body="Email me when a new device signs in." on={prefs.alerts} onToggle={() => setPrefs((current) => ({ ...current, alerts: !current.alerts }))} />
-        <button type="button" className="mt-2 inline-flex h-11 items-center rounded-lg bg-[#2458dc] px-4 text-sm font-medium text-white" onClick={save}>Save security preferences</button>
-      </section>
-      <section className="mt-6 overflow-x-auto rounded-xl border border-[#e3e8f0] bg-white p-6">
         <h2 className="font-display text-xl">Active sessions</h2>
-        <div className="mt-4 min-w-[640px]">
-          <div className="grid grid-cols-4 bg-[#f5f7fb] text-[11px] font-medium text-[#67758c]">
-            {['DEVICE', 'LOCATION', 'LAST ACTIVE', 'STATUS'].map((label) => <span key={label} className="px-3 py-2">{label}</span>)}
-          </div>
-          <div className="grid grid-cols-4 items-center border-b border-[#e3e8f0] py-4 text-xs">
-            <span className="px-3">This browser</span>
-            <span className="px-3 text-[#67758c]">Current location</span>
-            <span className="px-3">Now</span>
-            <span className="px-3">Current session</span>
+        <div className="mt-4 rounded-xl border border-[#e3e8f0] p-4 text-sm md:hidden">
+          <p className="font-medium">This browser</p>
+          <p className="mt-2 text-xs text-[#67758c]">Last active</p>
+          <p>This session</p>
+          <p className="mt-2 text-xs text-[#67758c]">Status</p>
+          <p>Current session</p>
+        </div>
+        <div className="mt-4 hidden overflow-x-auto md:block">
+          <div className="min-w-[640px]">
+            <div className="grid grid-cols-4 bg-[#f5f7fb] text-[11px] font-medium text-[#67758c]">
+              {['DEVICE', 'LOCATION', 'LAST ACTIVE', 'STATUS'].map((label) => <span key={label} className="px-3 py-2">{label}</span>)}
+            </div>
+            <div className="grid grid-cols-4 items-center border-b border-[#e3e8f0] py-4 text-xs">
+              <span className="px-3">This browser</span>
+              <span className="px-3 text-[#67758c]">Not recorded</span>
+              <span className="px-3">This session</span>
+              <span className="px-3">Current session</span>
+            </div>
           </div>
         </div>
       </section>
       <section className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#e3e8f0] bg-white p-6">
         <div>
           <h2 className="text-base font-semibold">Account access</h2>
-          <p className="mt-2 text-sm text-[#67758c]">Sign out from your other devices if you no longer use them.</p>
+          <p className="mt-2 text-sm text-[#67758c]">Sign out from your other devices if you no longer use them. This device stays signed in.</p>
         </div>
         <button type="button" className="inline-flex h-11 items-center rounded-lg border border-[#e3e8f0] bg-white px-4 text-sm font-medium text-[#2458dc]" onClick={() => setOverlay({ type: 'sessions' })}>Sign out other devices</button>
       </section>
@@ -74,20 +63,6 @@ function Row({ label, value }: { label: string; value: string }) {
     <div className="flex items-center justify-between gap-4 border-b border-[#e3e8f0] py-3 text-sm last:border-0">
       <dt className="text-[#67758c]">{label}</dt>
       <dd className="text-right font-medium">{value}</dd>
-    </div>
-  )
-}
-
-function Preference({ title, body, on, onToggle }: { title: string; body: string; on: boolean; onToggle: () => void }) {
-  return (
-    <div className="flex items-center justify-between gap-4 border-b border-[#e3e8f0] py-4">
-      <div>
-        <p className="text-sm font-medium">{title}</p>
-        <p className="mt-1 text-sm text-[#67758c]">{body}</p>
-      </div>
-      <button type="button" aria-pressed={on} aria-label={title} onClick={onToggle}>
-        <FigmaIcon name={on ? 'toggleOn' : 'toggleOff'} />
-      </button>
     </div>
   )
 }
@@ -115,12 +90,9 @@ export function PasswordPage() {
   const strength = useMemo(() => strengthOf(password), [password])
 
   async function submit() {
-    if (!strength.checks.length || !strength.checks.upper || !strength.checks.lower || !strength.checks.symbol) {
-      setError('Your password should include 8+ characters, an uppercase letter, a lowercase letter, and a number or symbol.')
-      return
-    }
-    if (password !== confirm) {
-      setError('Enter the same password in both fields.')
+    const issue = passwordIssue(password, confirm)
+    if (issue) {
+      setError(issue)
       return
     }
     setBusy(true)
