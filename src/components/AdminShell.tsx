@@ -44,7 +44,7 @@ export function AdminShell({ crumb, title, subtitle, actions, back, eyebrow, chi
   return (
     <div className="min-h-screen bg-[#f5f7fb] lg:grid lg:grid-cols-[260px_1fr]">
       <aside className="sticky top-0 hidden min-h-dvh w-[260px] shrink-0 flex-col gap-3 self-start overflow-visible border-r border-[#e3e8f0] bg-white p-5 lg:flex">
-        <Logo tone="blue" />
+        <Logo />
         <p className="shrink-0 text-[11px] leading-[15px] font-medium whitespace-nowrap text-[#67758c]">MANAGER WORKSPACE</p>
         <nav className="flex flex-col gap-4 overflow-visible">
           {groups.map((group) => (
@@ -94,7 +94,7 @@ export function AdminShell({ crumb, title, subtitle, actions, back, eyebrow, chi
       {open && (
         <div className="fixed inset-0 z-50 overflow-auto bg-white p-6 lg:hidden">
           <div className="flex items-center justify-between">
-            <Logo tone="blue" />
+            <Logo />
             <button type="button" className="text-sm text-[#2458dc]" onClick={() => setOpen(false)}>Close</button>
           </div>
           <nav className="mt-8 flex flex-col gap-4">

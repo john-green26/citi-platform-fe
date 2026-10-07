@@ -247,7 +247,7 @@ function MobileNav() {
   return (
     <div className="fixed inset-0 z-50 overflow-auto bg-white p-6 lg:hidden">
       <div className="flex items-center justify-between">
-        <Logo tone="blue" />
+        <Logo />
         <button type="button" className="text-sm font-medium text-[#2458dc]" onClick={close}>Close</button>
       </div>
       <p className="mt-6 text-xs tracking-[0.7px] text-[#896b24]">{membershipLabel(data.account.membership)}</p>

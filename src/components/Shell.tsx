@@ -80,7 +80,7 @@ export function Shell({
   return (
     <div className="min-h-screen bg-[#f5f7fb] lg:grid lg:grid-cols-[260px_1fr]">
       <aside className="sticky top-0 hidden min-h-dvh w-[260px] shrink-0 flex-col gap-3 self-start overflow-visible border-r border-[#e3e8f0] bg-white p-5 lg:flex">
-        <Logo tone="blue" />
+        <Logo />
         <p className="text-[11px] leading-[15px] font-medium text-[#67758c]">CLIENT PORTAL</p>
         <p className="text-xs leading-[17px] tracking-[0.7px] text-[#896b24]">{membershipLabel(account?.membership)}</p>
         <nav className="flex w-full flex-col gap-1">
@@ -112,7 +112,7 @@ export function Shell({
       <div className="flex min-w-0 flex-col">
         <header className="flex h-[72px] items-center gap-4 bg-white px-5 lg:px-8">
           <div className="flex items-center gap-4 lg:hidden">
-            <Logo tone="blue" />
+            <Logo />
           </div>
           <div className="ml-auto flex items-center lg:hidden">
             <button type="button" className="h-10 rounded-lg border border-[#e3e8f0] bg-white px-4 text-sm font-medium text-[#2458dc]" aria-label="Open menu" onClick={() => setOverlay({ type: 'mobile-nav' })}>

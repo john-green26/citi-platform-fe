@@ -53,7 +53,7 @@ export function LoginPage({ workspace = 'client' }: { workspace?: 'client' | 'ma
     <div className="flex min-h-svh min-w-0 flex-col bg-white px-6 py-6 lg:px-8 lg:py-8">
       <header className="flex h-[45px] shrink-0 items-center justify-between gap-4">
         <div className="flex items-center gap-4">
-          <Logo tone="blue" />
+          <Logo />
           <div className="hidden w-[230px] lg:block">
             <p className="text-sm leading-5 font-medium text-[#101b3e]">Citi Prime Brokerage</p>
             <p className="text-xs leading-[17px] text-[#67758c]">{workspace === 'manager' ? 'Manager workspace' : 'Client portal'}</p>
@@ -182,7 +182,7 @@ export function EmailVerificationPage() {
     <div className="flex min-h-svh min-w-0 flex-col bg-white px-6 py-6 lg:px-8 lg:py-8">
       <header className="flex h-[45px] shrink-0 items-center justify-between gap-4">
         <div className="flex items-center gap-4">
-          <Logo tone="blue" />
+          <Logo />
           <div className="hidden w-[230px] lg:block">
             <p className="text-sm leading-5 font-medium text-[#101b3e]">Citi Prime Brokerage</p>
             <p className="text-xs leading-[17px] text-[#67758c]">Client portal</p>
@@ -476,7 +476,7 @@ function AuthFrame({ icon, back, workspace = 'client', children }: { icon: Figma
     <div className="flex min-h-svh min-w-0 flex-col bg-white px-6 py-6 lg:px-8 lg:py-8">
       <header className="flex h-[45px] shrink-0 items-center justify-between gap-4">
         <div className="flex items-center gap-4">
-          <Logo tone="blue" />
+          <Logo />
           <div className="hidden w-[230px] lg:block">
             <p className="text-sm leading-5 font-medium text-[#101b3e]">Citi Prime Brokerage</p>
             <p className="text-xs leading-[17px] text-[#67758c]">{manager ? 'Manager workspace' : 'Client portal'}</p>
@@ -530,7 +530,7 @@ export function SignInHelpPage({ workspace = 'client' }: { workspace?: 'client' 
     <div className="flex min-h-svh min-w-0 flex-col bg-white px-6 py-6 lg:px-8 lg:py-8">
       <header className="flex h-[45px] shrink-0 items-center justify-between gap-4">
         <div className="flex items-center gap-4">
-          <Logo tone="blue" />
+          <Logo />
           <div className="hidden w-[230px] lg:block">
             <p className="text-sm leading-5 font-medium text-[#101b3e]">Citi Prime Brokerage</p>
             <p className="text-xs leading-[17px] text-[#67758c]">{manager ? 'Manager workspace' : 'Client portal'}</p>
@@ -599,7 +599,7 @@ export function PortalStatusPage({ title, body, action, to, icon = 'clock20', ic
     <div className="flex min-h-svh min-w-0 flex-col bg-white px-6 py-6 lg:px-8 lg:py-8">
       <header className="flex h-[45px] shrink-0 items-center justify-between gap-4">
         <div className="flex items-center gap-4">
-          <Logo tone="blue" />
+          <Logo />
           <div className="hidden w-[230px] lg:block">
             <p className="text-sm leading-5 font-medium text-[#101b3e]">Citi Prime Brokerage</p>
             <p className="text-xs leading-[17px] text-[#67758c]">{manager ? 'Manager workspace' : 'Client portal'}</p>

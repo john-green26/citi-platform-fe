@@ -120,7 +120,7 @@ export function PasswordPage() {
   return (
     <div className="min-h-screen bg-[#f5f7fb] lg:grid lg:grid-cols-[minmax(280px,584px)_1fr]">
       <aside className="flex flex-col bg-[#101b3e] px-8 py-10 text-white lg:px-16 lg:py-16">
-        <Logo tone="white" />
+        <Logo />
         <p className="mt-8 text-xs tracking-[0.7px] text-[#fbf4de]">GOLD ACCOUNT</p>
         <span className="mt-16 inline-flex h-6 w-fit items-center rounded-lg bg-[#2458dc] px-2 text-[11px] font-medium">ACCOUNT SECURITY</span>
         <h1 className="mt-6 font-display text-[32px] leading-[45px]">A strong foundation for your account.</h1>
