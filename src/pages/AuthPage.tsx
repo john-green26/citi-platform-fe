@@ -2,21 +2,32 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { FigmaIcon, type FigmaIconName } from '@/components/FigmaIcon'
 import { Logo } from '@/components/Logo'
+import { showExpiredLinkChrome } from '@/lib/expired-link-chrome'
+import { ExpiredLinkPage } from '@/pages/ExpiredLinkPage'
 import { ApiError, api } from '@/lib/api'
 import { INACTIVE_ACCOUNT, isTotpCode, passwordIssue, RATE_LIMIT, resetTokenFromSearch, returnPath, SIGN_IN_LIMIT, signInFailure } from '@/lib/portal'
 import { useWealth } from '@/wealth-context'
 
 export function LoginPage({ workspace = 'client' }: { workspace?: 'client' | 'manager' }) {
-  const { auth, data, reload, error } = useWealth()
+  const { auth, data, recognized, reload, error } = useWealth()
   const navigate = useNavigate()
   const location = useLocation()
-  const [email, setEmail] = useState('')
+  const [email, setEmail] = useState(rememberedEmail)
   const [password, setPassword] = useState('')
   const [show, setShow] = useState(false)
   const [formError, setFormError] = useState('')
-  const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const inactive = sessionStorage.getItem('citi-inactive-message') || ''
+
+  if (workspace === 'client') {
+    if (auth === 'loading') return <div className="min-h-svh bg-white" />
+    if (auth === 'error' && !data) return <StatusScreen label={error || 'Check that the API is running, then try again.'} />
+    if (auth === 'ready' && data?.session.signedIn) return <Navigate to={data.session.role === 'ADMIN' ? '/admin' : '/'} replace />
+    if (!recognized) {
+      showExpiredLinkChrome()
+      return <ExpiredLinkPage />
+    }
+  }
 
   if (auth === 'loading') return <StatusScreen label="Checking your session…" />
   if (auth === 'ready') return <Navigate to={data?.session.role === 'ADMIN' ? '/admin' : '/'} replace />
@@ -86,7 +97,7 @@ export function LoginPage({ workspace = 'client' }: { workspace?: 'client' | 'ma
           <div className="min-h-4 flex-1" />
           <p className="flex items-center gap-3 text-xs leading-[17px] text-[#a6bef7]">
             <FigmaIcon name="shield" />
-            {workspace === 'manager' ? 'Manager workspace · Design concept' : 'Client portal · Design concept'}
+            {workspace === 'manager' ? 'Manager workspace' : 'Client portal · Design concept'}
           </p>
         </aside>
         <div className="flex min-w-0 flex-1 items-center justify-center">
@@ -121,27 +132,25 @@ export function LoginPage({ workspace = 'client' }: { workspace?: 'client' | 'ma
                 {formError ? signInFailure(formError) : (inactive || error)}
               </p>
             )}
-            {note && <p className="text-sm leading-5 text-[#67758c]">{note}</p>}
             <button type="submit" className="flex h-[52px] items-center justify-center rounded-lg bg-[#2458dc] text-sm font-medium text-white disabled:opacity-50" disabled={busy}>
               {busy ? 'Signing in…' : formError && formError !== SIGN_IN_LIMIT && formError !== RATE_LIMIT && formError !== INACTIVE_ACCOUNT ? 'Try again' : 'Sign in'}
             </button>
-            {workspace === 'client' && (
-              <div className="flex flex-col gap-1">
-                <p className="text-sm leading-5 text-[#67758c]">First time here?</p>
-                <button type="button" className="h-11 text-left text-sm font-medium text-[#2458dc]" onClick={() => setNote('Client accounts are opened by your administrator. Ask your account team to activate access.')}>
-                  Activate your access
-                </button>
-              </div>
-            )}
           </form>
         </div>
       </div>
-      <footer className="mt-6 flex h-[17px] shrink-0 flex-col justify-center text-xs leading-[17px] text-[#67758c] lg:flex-row lg:items-center lg:justify-between">
+      <footer className="mt-6 flex h-[17px] shrink-0 flex-col justify-center text-xs leading-[17px] text-[#67758c]">
         <p>© 2026 Citi Prime Brokerage</p>
-        <p>Concept · Sample data</p>
       </footer>
     </div>
   )
+}
+
+function rememberedEmail(): string {
+  try {
+    return localStorage.getItem('citi-remember-email') ?? ''
+  } catch {
+    return ''
+  }
 }
 
 function Capability({ icon, title, body }: { icon: 'chart' | 'bank' | 'file'; title: string; body: string }) {
@@ -470,7 +479,7 @@ export function ResetPasswordPage({ workspace = 'client' }: { workspace?: 'clien
   )
 }
 
-function AuthFrame({ icon, back, workspace = 'client', children }: { icon: FigmaIconName; back?: boolean; workspace?: 'client' | 'manager'; children: ReactNode }) {
+export function AuthFrame({ icon, back, workspace = 'client', children }: { icon: FigmaIconName; back?: boolean; workspace?: 'client' | 'manager'; children: ReactNode }) {
   const manager = workspace === 'manager'
   return (
     <div className="flex min-h-svh min-w-0 flex-col bg-white px-6 py-6 lg:px-8 lg:py-8">

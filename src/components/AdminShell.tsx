@@ -2,39 +2,23 @@ import { type ReactNode, useState } from 'react'
 import { Link, NavLink } from 'react-router-dom'
 import { FigmaIcon, type FigmaIconName } from '@/components/FigmaIcon'
 import { Logo } from '@/components/Logo'
+import { ProfileMenu } from '@/components/ProfileMenu'
 import { cn } from '@/lib/utils'
 import { useWealth } from '@/wealth-context'
 
-const groups: { label: string; items: { to: string; label: string; icon: FigmaIconName; end?: boolean }[] }[] = [
-  {
-    label: 'OPERATIONS',
-    items: [
-      { to: '/admin', label: 'Dashboard', icon: 'grid', end: true },
-      { to: '/admin/clients', label: 'Clients', icon: 'user' },
-      { to: '/admin/assets', label: 'Assets', icon: 'bond' },
-      { to: '/admin/investments', label: 'Investments', icon: 'chart' },
-      { to: '/admin/funds', label: 'Funds', icon: 'wallet' },
-      { to: '/admin/transactions', label: 'Transactions', icon: 'arrow' },
-      { to: '/admin/kyc', label: 'KYC management', icon: 'shield' },
-      { to: '/admin/documents', label: 'Documents', icon: 'file' },
-    ],
-  },
-  {
-    label: 'WORKSPACE',
-    items: [
-      { to: '/admin/reports', label: 'Reports', icon: 'chart' },
-      { to: '/admin/audit', label: 'Audit logs', icon: 'clock20' },
-      { to: '/admin/notifications', label: 'Notifications', icon: 'bell' },
-    ],
-  },
-  {
-    label: 'ADMINISTRATION',
-    items: [
-      { to: '/admin/users', label: 'User management', icon: 'user' },
-      { to: '/admin/roles', label: 'Roles & permissions', icon: 'lock' },
-      { to: '/admin/settings', label: 'Settings', icon: 'grid' },
-    ],
-  },
+const items: { to: string; label: string; icon: FigmaIconName; end?: boolean }[] = [
+  { to: '/admin', label: 'Dashboard', icon: 'grid', end: true },
+  { to: '/admin/clients', label: 'Clients', icon: 'user' },
+  { to: '/admin/assets', label: 'Assets', icon: 'bond' },
+  { to: '/admin/investments', label: 'Investments', icon: 'chart' },
+  { to: '/admin/funds', label: 'Funds', icon: 'wallet' },
+  { to: '/admin/transactions', label: 'Transactions', icon: 'arrow' },
+  { to: '/admin/kyc', label: 'KYC management', icon: 'shield' },
+  { to: '/admin/documents', label: 'Documents', icon: 'file' },
+  { to: '/admin/reports', label: 'Reports', icon: 'chart' },
+  { to: '/admin/audit', label: 'Audit logs', icon: 'clock20' },
+  { to: '/admin/users', label: 'User management', icon: 'user' },
+  { to: '/admin/settings', label: 'Settings', icon: 'grid' },
 ]
 
 export function AdminShell({ crumb, title, subtitle, actions, back, eyebrow, children }: { crumb?: string; title: string; subtitle?: string; actions?: ReactNode; back?: { to: string; label: string }; eyebrow?: string; children: ReactNode }) {
@@ -46,14 +30,9 @@ export function AdminShell({ crumb, title, subtitle, actions, back, eyebrow, chi
       <aside className="sticky top-0 hidden min-h-dvh w-[260px] shrink-0 flex-col gap-3 self-start overflow-visible border-r border-[#e3e8f0] bg-white p-5 lg:flex">
         <Logo />
         <p className="shrink-0 text-[11px] leading-[15px] font-medium whitespace-nowrap text-[#67758c]">MANAGER WORKSPACE</p>
-        <nav className="flex flex-col gap-4 overflow-visible">
-          {groups.map((group) => (
-            <div key={group.label} className="flex flex-col gap-1">
-              <p className="text-[11px] leading-[15px] font-medium whitespace-nowrap text-[#67758c]">{group.label}</p>
-              {group.items.map((item) => (
-                <Item key={item.to} {...item} />
-              ))}
-            </div>
+        <nav className="flex flex-col gap-1 overflow-visible">
+          {items.map((item) => (
+            <Item key={item.to} {...item} />
           ))}
         </nav>
         <div className="min-h-4 flex-1" />
@@ -76,7 +55,7 @@ export function AdminShell({ crumb, title, subtitle, actions, back, eyebrow, chi
             <FigmaIcon name="chevron" />
             <span className="text-[#1b2846]">{trail}</span>
           </div>
-          <span className="ml-auto hidden size-[34px] items-center justify-center rounded-2xl bg-[#f5f7fb] text-xs text-[#67758c] lg:flex">{data?.account.initials}</span>
+          <AdminProfile />
         </header>
         <main className="flex-1 px-5 py-8 lg:px-8 lg:py-10">
           {back && <Link to={back.to} className="mb-6 block text-sm font-medium text-[#2458dc]">{back.label}</Link>}
@@ -97,19 +76,28 @@ export function AdminShell({ crumb, title, subtitle, actions, back, eyebrow, chi
             <Logo />
             <button type="button" className="text-sm text-[#2458dc]" onClick={() => setOpen(false)}>Close</button>
           </div>
-          <nav className="mt-8 flex flex-col gap-4">
-            {groups.map((group) => (
-              <div key={group.label}>
-                <p className="text-[11px] font-medium text-[#67758c]">{group.label}</p>
-                {group.items.map((item) => (
-                  <Item key={item.to} {...item} onClick={() => setOpen(false)} />
-                ))}
-              </div>
+          <nav className="mt-8 flex flex-col">
+            {items.map((item) => (
+              <Item key={item.to} {...item} onClick={() => setOpen(false)} />
             ))}
           </nav>
         </div>
       )}
     </div>
+  )
+}
+
+function AdminProfile() {
+  const { data, setOverlay } = useWealth()
+  return (
+    <ProfileMenu
+      className="ml-auto hidden lg:block"
+      initials={data?.account.initials ?? ''}
+      name={data?.account.displayName ?? ''}
+      detail="Administrator"
+      links={[{ to: '/admin/settings', label: 'Settings' }]}
+      onLogout={() => setOverlay({ type: 'logout' })}
+    />
   )
 }
 

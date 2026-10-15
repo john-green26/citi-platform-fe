@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
 import { SummaryStrip } from '@/pages/OverviewPage'
-import { ContactManager } from '@/components/AccountAlert'
 import { Shell } from '@/components/Shell'
 import { ApiError, api, type FundingRequest } from '@/lib/api'
 import { money } from '@/lib/format'
@@ -37,9 +36,6 @@ export function FundingPage() {
       actions={admin ? <Link to="/admin/funds/add" className="inline-flex h-11 items-center rounded-lg bg-[#2458dc] px-4 text-sm font-medium text-white">Add funds</Link> : undefined}
     >
       <SummaryStrip summary={data.account.summary} />
-      <div className="mt-8">
-        {admin ? null : <ContactManager />}
-      </div>
       {client && (
         <section className="mt-6 rounded-xl border border-[#e3e8f0] bg-white p-6">
           <h2 className="font-display text-xl">Request history</h2>
@@ -75,15 +71,7 @@ export function MoneyPage({ mode }: { mode: 'deposit' | 'withdrawal' }) {
   return (
     <Shell crumb="Funds" title="Funds" subtitle="This history is read only.">
       <SummaryStrip summary={data.account.summary} />
-      <div className="mt-8">
-        <ContactManager
-          title="Contact your account manager"
-          body={mode === 'deposit'
-            ? 'Clients cannot add funds in this portal. Contact your account manager. Completed deposits appear in the history below.'
-            : 'Clients cannot withdraw in this portal. Contact your account manager. Completed withdrawals appear in the history below.'}
-        />
-      </div>
-      <section className="mt-6 rounded-xl border border-[#e3e8f0] bg-white p-6">
+      <section className="mt-8 rounded-xl border border-[#e3e8f0] bg-white p-6">
         <h2 className="font-display text-xl">{mode === 'deposit' ? 'Deposit history' : 'Withdrawal history'}</h2>
         <FundingHistory rows={rows} />
       </section>

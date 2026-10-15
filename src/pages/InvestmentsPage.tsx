@@ -7,7 +7,7 @@ import { SummaryStrip, Status } from '@/pages/OverviewPage'
 import { adminApi, type Bond, type Holding, type Stock } from '@/lib/admin'
 import { ApiError, api, type Investment } from '@/lib/api'
 import { money } from '@/lib/format'
-import { canonicalBucket, heldAssetKind, holdingPath, LIST_LIMIT, performanceLabel, productPosition, quantityLabel, routeMissing, shareLabel, statusLabel, type ListShape } from '@/lib/portal'
+import { heldAssetKind, holdingPath, isProductAccount, LIST_LIMIT, matchesHoldingTab, performanceLabel, productPosition, quantityLabel, routeMissing, shareLabel, statusLabel, type ListShape } from '@/lib/portal'
 import { ContactManager } from '@/components/AccountAlert'
 import { useWealth } from '@/wealth-context'
 
@@ -54,7 +54,7 @@ export function InvestmentsPage() {
   }, [data, skip])
 
   useEffect(() => {
-    if (!data || focus === 'all' || heldAssetKind(focus)) return
+    if (!data || categoryFilters.has(focus) || heldAssetKind(focus)) return
     let live = true
     const settle = (message: string, row: Investment | null) => {
       setOpened(row)
@@ -98,12 +98,10 @@ export function InvestmentsPage() {
   const knownNow = data?.portfolio.investments.some((item) => item.key === focus) ?? false
   const opening = Boolean(data) && focus !== 'all' && loadedFocus !== focus && !matched && !knownNow
   const visibleError = errorFocus === focus ? openError : ''
-  const featured = focus === 'all' ? null : (matched ?? (opening ? null : source.find((item) => item.key === focus) ?? null))
+  const featured = categoryFilters.has(focus) ? null : (matched ?? (opening ? null : source.find((item) => item.key === focus && !isProductAccount(item)) ?? null))
   const rows = source.filter((item) => {
-    const bucket = canonicalBucket(item).id
-    const matchesFocus = focus === 'all' || item.key === focus || bucket === focus || Boolean(featured && item.key === featured.key)
-    const haystack = `${item.accountLabel} ${item.category} ${item.name}`.toLowerCase()
-    return matchesFocus && haystack.includes(query.trim().toLowerCase())
+    const haystack = `${item.accountLabel} ${item.category} ${item.name} ${item.mask}`.toLowerCase()
+    return matchesHoldingTab(item, focus) && haystack.includes(query.trim().toLowerCase())
   })
 
   const position = featured

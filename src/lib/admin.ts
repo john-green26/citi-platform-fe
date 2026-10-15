@@ -158,6 +158,11 @@ export const adminApi = {
     request<{ status: string }>(`/admins/${encodeURIComponent(id)}/password`, { method: 'POST', body: JSON.stringify(body) }),
   createClient: (body: { name: string; email: string; temporaryPassword: string }) =>
     request<ClientRow & { emailSent?: boolean }>('/clients', { method: 'POST', body: JSON.stringify(body) }),
+  resendInvitation: (id: string) =>
+    request<{ ok?: boolean }>(`/clients/${encodeURIComponent(id)}/invitation`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
   transactions: (query = '', skip = 0, shape: ListShape = 'array') => listed<AdminTransaction>('/transactions', query, skip, shape),
   createTransaction: (body: Record<string, unknown>) =>
     request<AdminTransaction>('/transactions', { method: 'POST', body: JSON.stringify(body) }),

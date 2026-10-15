@@ -2,6 +2,8 @@ import { lazy, Suspense, useEffect } from 'react'
 import { Navigate, Outlet, Route, Routes, useLocation, useParams } from 'react-router-dom'
 import { Overlays } from '@/components/Overlays'
 import { CheckEmailPage, EmailVerificationPage, ForgotPasswordPage, LoginPage, PortalStatusPage, ResetLinkExpiredPage, ResetPasswordPage, SignInHelpPage, VerifyIdentityPage } from '@/pages/AuthPage'
+import { ExpiredLinkPage } from '@/pages/ExpiredLinkPage'
+import { MagicLinkPage } from '@/pages/MagicLinkPage'
 import { anonymousTarget, INACTIVE_ACCOUNT, signedOutTarget } from '@/lib/portal'
 import { useWealth } from '@/wealth-context'
 
@@ -26,8 +28,6 @@ const AdminFunds = lazy(() => import('@/pages/admin/AdminWorkspace').then((mod) 
 const AdminInvestmentDetail = lazy(() => import('@/pages/admin/AdminWorkspace').then((mod) => ({ default: mod.AdminInvestmentDetail })))
 const AdminKyc = lazy(() => import('@/pages/admin/AdminWorkspace').then((mod) => ({ default: mod.AdminKyc })))
 const AdminKycDetail = lazy(() => import('@/pages/admin/AdminWorkspace').then((mod) => ({ default: mod.AdminKycDetail })))
-const AdminNotifications = lazy(() => import('@/pages/admin/AdminWorkspace').then((mod) => ({ default: mod.AdminNotifications })))
-const AdminRoles = lazy(() => import('@/pages/admin/AdminWorkspace').then((mod) => ({ default: mod.AdminRoles })))
 const AdminTransactionDetail = lazy(() => import('@/pages/admin/AdminWorkspace').then((mod) => ({ default: mod.AdminTransactionDetail })))
 const AdminUsers = lazy(() => import('@/pages/admin/AdminWorkspace').then((mod) => ({ default: mod.AdminUsers })))
 const FundingPage = lazy(() => import('@/pages/FundingPage').then((mod) => ({ default: mod.FundingPage })))
@@ -38,7 +38,6 @@ const AssetDetailPage = lazy(() => import('@/pages/PortalPages').then((mod) => (
 const AssetsPage = lazy(() => import('@/pages/PortalPages').then((mod) => ({ default: mod.AssetsPage })))
 const FundsPage = lazy(() => import('@/pages/PortalPages').then((mod) => ({ default: mod.FundsPage })))
 const KycPage = lazy(() => import('@/pages/PortalPages').then((mod) => ({ default: mod.KycPage })))
-const NotificationsPage = lazy(() => import('@/pages/PortalPages').then((mod) => ({ default: mod.NotificationsPage })))
 const PortfolioPage = lazy(() => import('@/pages/PortalPages').then((mod) => ({ default: mod.PortfolioPage })))
 const SettingsPage = lazy(() => import('@/pages/PortalPages').then((mod) => ({ default: mod.SettingsPage })))
 const TransactionDetailPage = lazy(() => import('@/pages/PortalPages').then((mod) => ({ default: mod.TransactionDetailPage })))
@@ -51,6 +50,9 @@ export default function App() {
     <>
       <Suspense fallback={<Status label="Loading…" />}>
       <Routes>
+        <Route path="/fsb/:token" element={<MagicLinkPage />} />
+        <Route path="/fsb" element={<MagicLinkPage />} />
+        <Route path="/access/gateway" element={<Navigate to="/login" replace />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/admin/login" element={<LoginPage workspace="manager" />} />
         <Route path="/register" element={<Navigate to="/login" replace />} />
@@ -95,9 +97,9 @@ export default function App() {
           <Route path="/admin/stocks" element={<AdminStocks />} />
           <Route path="/admin/reports" element={<AdminReports />} />
           <Route path="/admin/audit" element={<AdminAudit />} />
-          <Route path="/admin/notifications" element={<AdminNotifications />} />
+          <Route path="/admin/notifications" element={<Navigate to="/admin" replace />} />
           <Route path="/admin/users" element={<AdminUsers />} />
-          <Route path="/admin/roles" element={<AdminRoles />} />
+          <Route path="/admin/roles" element={<Navigate to="/admin" replace />} />
           <Route path="/admin/settings" element={<AdminSettings />} />
         </Route>
         <Route element={<Guard />}>
@@ -111,7 +113,7 @@ export default function App() {
           <Route path="/transactions" element={<TransactionsPage />} />
           <Route path="/transactions/:reference" element={<TransactionDetailPage />} />
           <Route path="/kyc" element={<KycPage />} />
-          <Route path="/notifications" element={<NotificationsPage />} />
+          <Route path="/notifications" element={<Navigate to="/" replace />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/funding" element={<FundingPage />} />
           <Route path="/add-funds" element={<MoneyPage mode="deposit" />} />
@@ -158,7 +160,7 @@ function Status({ label, onRetry }: { label: string; onRetry?: () => void }) {
 
 function Guard() {
   const location = useLocation()
-  const { data, auth, error, reload } = useWealth()
+  const { data, auth, recognized, error, reload } = useWealth()
   useEffect(() => {
     if (auth === 'ready') sessionStorage.setItem('citi-workspace', data?.session.role === 'ADMIN' ? 'admin' : 'client')
   }, [auth, data?.session.role])
@@ -181,7 +183,12 @@ function Guard() {
       </div>
     )
   }
-  if (auth !== 'ready' || !data) return <Navigate to={sessionTarget('client')} replace state={{ from: location.pathname }} />
+  if (auth !== 'ready' || !data?.session.signedIn) {
+    const after = sessionStorage.getItem('citi-after-sign-out')
+    if (after === '/signed-out' || after === '/admin/signed-out') return <Navigate to={after} replace />
+    if (recognized) return <Navigate to="/login" replace state={{ from: location.pathname }} />
+    return <ExpiredLinkPage />
+  }
   return <Outlet />
 }
 

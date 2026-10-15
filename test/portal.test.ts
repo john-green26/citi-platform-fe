@@ -33,11 +33,23 @@ import {
   asHeldBond,
   asHeldStock,
   bondPurchaseAmount,
+  ACCESS_GATEWAY,
+  POST_CONSUME_PATH,
+  clientGate,
+  sessionAccess,
+  ACCESS_LINK_EXPIRED,
+  accessLinkRequestResult,
+  EXPIRED_LINK_TITLE,
   CLIENT_CREATED_WITHOUT_EMAIL,
   clientCreateBody,
   clientCreateNotice,
+  magicLinkToken,
+  pathWithoutAccessToken,
+  sessionHome,
   heldAssetKind,
   holdingPath,
+  isProductAccount,
+  matchesHoldingTab,
   productPosition,
   accountActionMessage,
   accountAlertTitle,
@@ -181,9 +193,38 @@ test('a new client is created with the typed temporary password', () => {
   assert.equal(mismatch.ok, false)
   if (!mismatch.ok) assert.match(mismatch.message, /must match/)
   assert.equal(clientCreateNotice(false), CLIENT_CREATED_WITHOUT_EMAIL)
+  assert.equal(clientCreateNotice(false).includes('Client account created successfully.'), true)
+  assert.equal(clientCreateNotice(false).includes('The access link was not sent.'), true)
   assert.equal(clientCreateNotice(false).includes('Client accounts cannot be opened because mail is not configured'), false)
   assert.equal(clientCreateNotice(true), 'Client account created successfully. The welcome email was sent.')
   assert.equal(clientCreateNotice(undefined), 'Client account created successfully. The welcome email was sent.')
+})
+
+test('an access link leaves the token behind before the gateway', () => {
+  assert.equal(ACCESS_LINK_EXPIRED, 'The link you are trying to access has expired. Please verify your identity by entering your email address below.')
+  assert.equal(EXPIRED_LINK_TITLE, 'Expired link')
+  assert.equal(accessLinkRequestResult(true, ' person@example.com '), 'A new access link was sent to person@example.com.')
+  assert.equal(accessLinkRequestResult(false, 'person@example.com'), 'No account was found for person@example.com.')
+  assert.equal(magicLinkToken('/fsb/abc'), 'abc')
+  assert.equal(magicLinkToken('/fsb/abc/'), 'abc')
+  assert.equal(magicLinkToken('/fsb'), '')
+  assert.equal(magicLinkToken('/fsb/abc/extra'), '')
+  assert.equal(pathWithoutAccessToken('/fsb/abc'), '/fsb')
+  assert.equal(pathWithoutAccessToken('/fsb/abc').includes('abc'), false)
+  assert.equal(POST_CONSUME_PATH, '/login')
+  assert.equal(POST_CONSUME_PATH.includes('abc'), false)
+  assert.equal(ACCESS_GATEWAY, '/access/gateway')
+  assert.equal(clientGate({ signedIn: true, recognized: true }), 'dashboard')
+  assert.equal(clientGate({ signedIn: false, recognized: true }), 'login')
+  assert.equal(clientGate({ signedIn: false, recognized: false }), 'expired')
+  assert.equal(clientGate(null), 'expired')
+  assert.equal(sessionAccess({ session: { signedIn: true, recognized: true } }).signedIn, true)
+  assert.equal(sessionAccess({ recognized: true }).recognized, true)
+  assert.equal(sessionAccess({ session: { signedIn: false, recognized: true } }).recognized, true)
+  assert.equal(sessionAccess({}).recognized, false)
+  assert.equal(sessionHome('ADMIN'), '/admin')
+  assert.equal(sessionHome('CLIENT'), '/')
+  assert.equal(sessionHome(''), null)
 })
 
 test('a bond assignment amount is units times face value', () => {
@@ -273,6 +314,26 @@ test('funding, reset, and verification follow the account role', () => {
   assert.equal(pending.status, 'Pending review')
   assert.equal(pending.documentCount, '1')
   assert.equal(pending.requirements[0]?.status, 'Pending review')
+})
+
+test('product accounts are not listed as client holdings', () => {
+  const bond = { key: 'bond-b4f3534925f7', name: 'Apple 7.50% Test Bond', category: 'Fixed income', mask: 'AAPL-BOND-2026-01', accountLabel: 'Apple 7.50% Test Bond · AAPL-BOND-2026-01' }
+  const stock = { key: 'stk-1', name: 'Apple', category: 'Equities & funds', mask: 'AAPL', accountLabel: 'Apple · AAPL' }
+  const buckets = [
+    { key: 'bonds', name: 'Bond investments', mask: '•••• 4816', accountLabel: 'Bonds · •••• 4816', category: 'Bonds' },
+    { key: 'trading', name: 'Trading', mask: '•••• 3690', accountLabel: 'Trading · •••• 3690', category: 'Trading' },
+    { key: 'deposits', name: 'Term deposit account', mask: '•••• 5954', accountLabel: 'Term deposit · •••• 5954', category: 'Term deposits' },
+  ]
+  for (const row of buckets) assert.equal(isProductAccount(row), true)
+  assert.equal(isProductAccount(bond), false)
+  assert.equal(isProductAccount(stock), false)
+  assert.equal(matchesHoldingTab(bond, 'all'), true)
+  assert.equal(matchesHoldingTab(bond, 'bonds'), true)
+  assert.equal(matchesHoldingTab(bond, 'trading'), false)
+  assert.equal(matchesHoldingTab(stock, 'stocks'), true)
+  assert.equal(matchesHoldingTab(stock, 'trading'), true)
+  assert.equal(matchesHoldingTab(buckets[0], 'bonds'), false)
+  assert.equal(matchesHoldingTab(buckets[2], 'deposits'), false)
 })
 
 test('a bond or stock holding does not use the investment path', () => {

@@ -509,7 +509,60 @@ export function resetTokenFromSearch(search: string): string {
   return /^[0-9a-f]{64}$/.test(token) ? token : ''
 }
 
-export const CLIENT_CREATED_WITHOUT_EMAIL = 'Client account created successfully. However, the email notification and password could not be sent because email service is not configured.'
+export const CLIENT_CREATED_WITHOUT_EMAIL = 'Client account created successfully. The access link was not sent.'
+
+export const EXPIRED_LINK_TITLE = 'Expired link'
+
+export const ACCESS_LINK_EXPIRED = 'The link you are trying to access has expired. Please verify your identity by entering your email address below.'
+
+export function accessLinkRequestResult(found: boolean, email: string): string {
+  const address = email.trim()
+  if (found) return `A new access link was sent to ${address}.`
+  return `No account was found for ${address}.`
+}
+
+export const ACCESS_GATEWAY = '/access/gateway'
+
+export const POST_CONSUME_PATH = '/login'
+
+export function sessionAccess(body: unknown): { signedIn: boolean; recognized: boolean } {
+  const record = body && typeof body === 'object' ? body as { recognized?: unknown; session?: { signedIn?: unknown; recognized?: unknown } } : {}
+  return {
+    signedIn: record.session?.signedIn === true,
+    recognized: record.recognized === true || record.session?.recognized === true,
+  }
+}
+
+/** Where a client browser should land from the site root. */
+export function clientGate(session: { signedIn?: boolean; recognized?: boolean } | null | undefined): 'dashboard' | 'login' | 'expired' {
+  if (session?.signedIn) return 'dashboard'
+  if (session?.recognized) return 'login'
+  return 'expired'
+}
+
+/** Home for a session the bootstrap endpoint has already confirmed. */
+export function sessionHome(role: string | undefined): '/admin' | '/' | null {
+  if (role === 'ADMIN') return '/admin'
+  if (role === 'CLIENT') return '/'
+  return null
+}
+
+/** Token segment of an access-link path. Later screens must not keep it in the URL. */
+export function magicLinkToken(pathname: string): string {
+  const mark = '/fsb/'
+  if (!pathname.startsWith(mark)) return ''
+  const raw = pathname.slice(mark.length).replace(/\/$/, '')
+  if (!raw || raw.includes('/')) return ''
+  try {
+    return decodeURIComponent(raw)
+  } catch {
+    return ''
+  }
+}
+
+export function pathWithoutAccessToken(pathname: string): string {
+  return magicLinkToken(pathname) ? '/fsb' : pathname
+}
 
 export function clientCreateNotice(emailSent: boolean | undefined): string {
   if (emailSent === false) return CLIENT_CREATED_WITHOUT_EMAIL
@@ -601,6 +654,27 @@ export function heldAssetKind(key: string): HeldAssetKind | null {
   if (key.startsWith('bond-')) return 'bond'
   if (key.startsWith('stk-')) return 'stock'
   return null
+}
+
+const productAccountKeys = new Set(['trading', 'bonds', 'deposits', 'stocks'])
+
+/** Seeded product accounts such as “Bond investments” or “Trading · •••• 3690”, not a bond or stock the client holds. */
+export function isProductAccount(item: { key: string; name?: string; mask?: string; accountLabel?: string }): boolean {
+  const key = item.key.trim().toLowerCase()
+  if (productAccountKeys.has(key)) return true
+  const name = (item.name ?? '').trim().toLowerCase()
+  if (name === 'bond investments' || name === 'trading account' || name === 'term deposit account' || name === 'term deposits') return true
+  return /•{2,}/.test(`${item.mask ?? ''} ${item.accountLabel ?? ''}`)
+}
+
+/** Real holdings for the investment overview tabs. Product-account rows are left out. */
+export function matchesHoldingTab(item: { key: string; category?: string; name?: string; mask?: string; accountLabel?: string }, focus: string): boolean {
+  if (isProductAccount(item)) return false
+  if (focus === 'all') return true
+  if (focus === 'stocks') {
+    return heldAssetKind(item.key) === 'stock' || /\bstocks?\b|equit/.test(`${item.category ?? ''} ${item.name ?? ''}`.toLowerCase())
+  }
+  return canonicalBucket(item).id === focus
 }
 
 export function holdingPath(key: string): string {

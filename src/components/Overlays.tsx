@@ -80,22 +80,6 @@ export function Overlays() {
               </div>
             </>
           )}
-          {overlay.type === 'account-menu' && data && (
-            <>
-              <DialogTitle>{data.account.shortName}</DialogTitle>
-              <DialogDescription>{membershipLabel(data.account.membership)} · {data.account.accountId}</DialogDescription>
-              <div className="mt-6 flex flex-col gap-2">
-                {[
-                  ['Account details', '/account'],
-                  ['Documents', '/documents'],
-                  ['Security', '/security'],
-                ].map(([label, to]) => (
-                  <Button key={to} variant="ghost" className="justify-start" onClick={() => { close(); navigate(to) }}>{label}</Button>
-                ))}
-                <Button variant="outline" onClick={() => setOverlay({ type: 'logout' })}>Log out</Button>
-              </div>
-            </>
-          )}
           {overlay.type === 'logout' && (
             <>
               <span className="mb-4 flex size-14 items-center justify-center rounded-2xl bg-[#edf3ff]"><FigmaIcon name="shield" /></span>

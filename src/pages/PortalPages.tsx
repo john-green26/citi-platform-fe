@@ -6,7 +6,7 @@ import { RecordPager } from '@/components/RecordPager'
 import { Shell } from '@/components/Shell'
 import { ApiError, api } from '@/lib/api'
 import { money, moneyWhole } from '@/lib/format'
-import { applyReducedMotion, downloadTextFile, heldAssetKind, internalPath, isSettledStatus, KYC_KINDS, kycFileIssue, kycStatusLabel, kycView, LIST_LIMIT, performanceLabel, recordedWhen, routeMissing, shareLabel, statusLabel, type HeldBond, type HeldStock, type ListShape } from '@/lib/portal'
+import { applyReducedMotion, downloadTextFile, heldAssetKind, internalPath, isProductAccount, isSettledStatus, KYC_KINDS, kycFileIssue, kycStatusLabel, kycView, LIST_LIMIT, performanceLabel, recordedWhen, routeMissing, shareLabel, statusLabel, type HeldBond, type HeldStock, type ListShape } from '@/lib/portal'
 import { Status } from '@/pages/OverviewPage'
 import { useWealth } from '@/wealth-context'
 import type { Investment, KycOverview, Transaction } from '@/lib/api'
@@ -97,14 +97,13 @@ export function PortfolioPage() {
   if (!data) return null
   const summary = data.account.summary
   const trading = data.portfolio.investments.find((item) => item.key === 'trading')
-  const holdings = data.portfolio.investments.filter((row) => row.currentValue !== 0 || row.invested !== 0)
+  const holdings = data.portfolio.investments.filter((row) => (row.currentValue !== 0 || row.invested !== 0) && !isProductAccount(row))
   const accounts = holdings.length
   return (
     <Shell
       crumb="Portfolio"
       title="Portfolio"
       subtitle="Your performance, allocation and holdings at a glance."
-      actions={<PrimaryLink to="/investments">View investments</PrimaryLink>}
     >
       <Metrics items={[
         { icon: 'chart', label: 'Portfolio value', value: money(summary.currentBalance), note: 'Including available cash' },
@@ -194,7 +193,7 @@ export function PortfolioPage() {
 export function AssetsPage() {
   const { data } = useWealth()
   if (!data) return null
-  const rows = data.portfolio.investments.filter((row) => row.currentValue !== 0 || row.invested !== 0)
+  const rows = data.portfolio.investments.filter((row) => (row.currentValue !== 0 || row.invested !== 0) && !isProductAccount(row))
   const classes = new Set(rows.map((row) => row.category)).size
   return (
     <Shell crumb="Assets" title="Assets" subtitle="Explore the assets linked to your investment accounts.">
@@ -236,13 +235,6 @@ export function AssetsPage() {
             </div>
           </div>
         </Card>
-      </div>
-      <div className="mt-6">
-        <Notice
-          title="Understand each asset before you act"
-          body="Review product documents, maturity dates and liquidity terms with your account team before you change an allocation."
-          action={<GhostLink to="/documents">View documents</GhostLink>}
-        />
       </div>
     </Shell>
   )
@@ -475,14 +467,6 @@ export function FundsPage() {
           </div>
         </Card>
       </div>
-      {data.session.role !== 'ADMIN' && (
-        <div className="mt-6">
-          <Notice
-            title="Contact your account manager"
-            body="Clients cannot submit a deposit or withdrawal. Your account manager arranges funding. This page is the history and status."
-          />
-        </div>
-      )}
     </Shell>
   )
 }
@@ -841,9 +825,6 @@ export function KycPage() {
           </dl>
         </Card>
       </div>
-      <div className="mt-6">
-        <Notice title="Keep your information current" body="Let us know when your name, address or residency changes." action={<GhostLink to="/account">Review profile</GhostLink>} />
-      </div>
     </Shell>
   )
 }
@@ -972,9 +953,6 @@ export function SettingsPage() {
             ))}
           </div>
         </Card>
-      </div>
-      <div className="mt-6">
-        <Notice title="Profile and account security" body="Manage your contact details or update your sign-in settings." action={<GhostLink to="/security">Manage security</GhostLink>} />
       </div>
     </Shell>
   )

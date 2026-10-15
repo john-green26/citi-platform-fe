@@ -2,6 +2,7 @@ import { type ReactNode } from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
 import { FigmaIcon, type FigmaIconName } from '@/components/FigmaIcon'
 import { Logo } from '@/components/Logo'
+import { ProfileMenu } from '@/components/ProfileMenu'
 import { useWealth } from '@/wealth-context'
 import { membershipLabel } from '@/lib/portal'
 import { cn } from '@/lib/utils'
@@ -23,7 +24,6 @@ const workspace: NavItem[] = [
   { to: '/transactions', label: 'Transactions', icon: 'arrow' },
   { to: '/kyc', label: 'KYC', icon: 'shield', end: true },
   { to: '/documents', label: 'Documents', icon: 'file', end: true },
-  { to: '/notifications', label: 'Notifications', icon: 'bell', end: true },
 ]
 
 const accountNav: NavItem[] = [
@@ -74,8 +74,6 @@ export function Shell({
 }) {
   const { data, setOverlay } = useWealth()
   const account = data?.account
-  const unread = data?.notifications.unread ?? 0
-  const updated = data?.transactions[0]?.dateLabel
 
   return (
     <div className="min-h-screen bg-[#f5f7fb] lg:grid lg:grid-cols-[260px_1fr]">
@@ -84,13 +82,9 @@ export function Shell({
         <p className="text-[11px] leading-[15px] font-medium text-[#67758c]">CLIENT PORTAL</p>
         <p className="text-xs leading-[17px] tracking-[0.7px] text-[#896b24]">{membershipLabel(account?.membership)}</p>
         <nav className="flex w-full flex-col gap-1">
-          <p className="text-[11px] leading-[15px] font-medium text-[#67758c]">WORKSPACE</p>
           {workspace.map((item) => (
             <Item key={item.label} item={item} />
           ))}
-        </nav>
-        <nav className="flex w-full flex-col gap-1">
-          <p className="text-[11px] leading-[15px] font-medium text-[#67758c]">ACCOUNT</p>
           {accountNav.map((item) => (
             <Item key={item.label} item={item} />
           ))}
@@ -128,13 +122,17 @@ export function Shell({
             <button type="button" className="flex size-9 items-center justify-center" aria-label="Quick navigation" onClick={() => setOverlay({ type: 'search' })}>
               <FigmaIcon name="search" />
             </button>
-            <Link to="/notifications" className="relative flex size-9 items-center justify-center" aria-label="Notifications">
-              <FigmaIcon name="bell" />
-              {unread > 0 && <span className="absolute top-1.5 right-1.5 size-2 rounded-full bg-[#2458dc]" />}
-            </Link>
-            <button type="button" className="flex size-[34px] items-center justify-center rounded-2xl bg-[#f5f7fb] text-xs text-[#67758c]" aria-label="Account menu" onClick={() => setOverlay({ type: 'account-menu' })}>
-              {account?.initials}
-            </button>
+            <ProfileMenu
+              initials={account?.initials ?? ''}
+              name={account?.displayName ?? ''}
+              detail={`${membershipLabel(account?.membership)} · ${account?.accountId ?? ''}`}
+              links={[
+                { to: '/account', label: 'Account details' },
+                { to: '/documents', label: 'Documents' },
+                { to: '/security', label: 'Security' },
+              ]}
+              onLogout={() => setOverlay({ type: 'logout' })}
+            />
           </div>
         </header>
         <main className="flex-1 px-5 py-7 lg:px-8 lg:py-10">
@@ -147,15 +145,8 @@ export function Shell({
             {actions && <div className="w-full lg:w-auto [&_a]:w-full [&_button]:w-full lg:[&_a]:w-auto lg:[&_button]:w-auto">{actions}</div>}
           </div>
           {children}
-          <footer className="mt-8 flex items-center gap-2 text-[11px] leading-[15px] font-medium text-[#67758c]">
+          <footer className="mt-8 text-[11px] leading-[15px] font-medium text-[#67758c]">
             <span>© 2026 Citi Prime Brokerage. All rights reserved.</span>
-            <span className="hidden flex-1 lg:block" />
-            {updated && (
-              <span className="hidden items-center gap-2 lg:flex">
-                <FigmaIcon name="clock" />
-                Last updated {updated}
-              </span>
-            )}
           </footer>
         </main>
       </div>

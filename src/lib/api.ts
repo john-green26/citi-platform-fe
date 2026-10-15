@@ -1,4 +1,4 @@
-import { asHeldBond, asHeldStock, asInvestment, attachmentFilename, buildListQuery, httpFailureMessage, INACTIVE_ACCOUNT, isHttpSuccess, isPdfPayload, LIST_LIMIT, readList, type InvestmentRecord, type ListShape, type ProductActivityLine, type ProductHoldingLine } from '@/lib/portal'
+import { asHeldBond, asHeldStock, asInvestment, attachmentFilename, buildListQuery, httpFailureMessage, INACTIVE_ACCOUNT, isHttpSuccess, isPdfPayload, LIST_LIMIT, readList, sessionAccess, type InvestmentRecord, type ListShape, type ProductActivityLine, type ProductHoldingLine } from '@/lib/portal'
 
 export function noteInactiveAccount(status: number, message: string | undefined): void {
   if (status !== 401 || message !== INACTIVE_ACCOUNT) return
@@ -210,7 +210,7 @@ export function unreachableServiceMessage(cause: unknown): string {
 }
 
 export type Bootstrap = {
-  session: { signedIn: boolean; passwordUpdated: boolean; role: 'CLIENT' | 'ADMIN'; mfa?: MfaStatus }
+  session: { signedIn: boolean; recognized?: boolean; passwordUpdated: boolean; role: 'CLIENT' | 'ADMIN'; mfa?: MfaStatus }
   account: Account
   banking: Banking
   portfolio: Portfolio
@@ -234,6 +234,7 @@ export class ApiError extends Error {
   status: number
   code?: string
   availableCash?: number
+  recognized?: boolean
 
   constructor(message: string, status: number) {
     super(message)
@@ -271,6 +272,8 @@ async function request<T>(path: string, init?: RequestInit, kind: 'sign-in' | 'g
     message?: string | string[]
     code?: string
     availableCash?: number
+    recognized?: boolean
+    session?: { signedIn?: boolean; recognized?: boolean }
   }
   if (!isHttpSuccess(response.status)) {
     const message = Array.isArray(body.message) ? body.message.join(' ') : body.message
@@ -278,6 +281,7 @@ async function request<T>(path: string, init?: RequestInit, kind: 'sign-in' | 'g
     const error = new ApiError(httpFailureMessage(response.status, message, kind), response.status)
     error.code = body.code
     error.availableCash = body.availableCash
+    error.recognized = sessionAccess(body).recognized
     throw error
   }
   return body as T
@@ -309,12 +313,15 @@ async function readFailure(response: Response, kind: 'sign-in' | 'general' = 'ge
     message?: string | string[]
     code?: string
     availableCash?: number
+    recognized?: boolean
+    session?: { signedIn?: boolean; recognized?: boolean }
   }
   const message = Array.isArray(body.message) ? body.message.join(' ') : body.message
   noteInactiveAccount(response.status, message)
   const error = new ApiError(httpFailureMessage(response.status, message, kind), response.status)
   error.code = body.code
   error.availableCash = body.availableCash
+  error.recognized = sessionAccess(body).recognized
   throw error
 }
 
@@ -403,6 +410,18 @@ export const api = {
     request<{ sent: boolean; expiresInMinutes?: number }>('/auth/forgot-password', {
       method: 'POST',
       body: JSON.stringify({ email }),
+    }),
+  consumeMagicLink: (token: string) =>
+    request<{ ok: true; role: 'CLIENT' | 'ADMIN' }>('/auth/magic/consume', {
+      method: 'POST',
+      body: JSON.stringify({ token }),
+      referrerPolicy: 'no-referrer',
+    }),
+  requestMagicLink: (email: string) =>
+    request<{ found: boolean }>('/auth/magic/request', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+      referrerPolicy: 'no-referrer',
     }),
   mfaStatus: () => request<MfaStatus>('/auth/mfa'),
   updateAccount: (body: Partial<Account>) =>

@@ -12,7 +12,7 @@ import { MfaPanel } from '@/components/MfaPanel'
 import { AccountAlert } from '@/components/AccountAlert'
 import { ApiError } from '@/lib/api'
 import { money } from '@/lib/format'
-import { bondPurchaseAmount, clientCreateBody, clientCreateNotice, downloadTextFile, LIST_LIMIT, quantityLabel, statusLabel, transactionPath, transactionUpdateBody, typeLabel, type ListShape } from '@/lib/portal'
+import { bondPurchaseAmount, clientCreateBody, clientCreateNotice, LIST_LIMIT, passwordIssue, quantityLabel, statusLabel, transactionPath, transactionUpdateBody, typeLabel, type ListShape } from '@/lib/portal'
 
 type Confirm = { title: string; detail: string; run: () => Promise<void> }
 
@@ -477,22 +477,7 @@ export function AdminTransactions() {
   }
 
   return (
-    <AdminShell title="Transactions" subtitle="Record a movement against a client. The balance changes only with the transaction and its audit row." actions={
-      <button
-        type="button"
-        className="inline-flex h-11 items-center rounded-lg bg-[#2458dc] px-4 text-sm font-medium text-white"
-        onClick={() => {
-          const lines = (data?.items ?? []).map((row) => `${row.dateLabel}\t${row.clientName}\t${row.type}\t${row.amount.toFixed(2)}\t${row.status}\t${row.reference}`)
-          downloadTextFile({
-            filename: 'transactions.txt',
-            mime: 'text/plain;charset=utf-8',
-            body: ['Date\tClient\tType\tAmount\tStatus\tReference', ...lines, 'Text export of the rows on this page. This is not a PDF.'].join('\n'),
-          })
-        }}
-      >
-        Export transactions
-      </button>
-    }>
+    <AdminShell title="Transactions" subtitle="Record a movement against a client. The balance changes only with the transaction and its audit row.">
       <form className="grid gap-3 rounded-xl border border-[#e3e8f0] bg-white p-6 md:grid-cols-2" onSubmit={ask}>
         <Field label="Client">
           <select className={inputClass} value={form.clientId} onChange={(event) => setForm({ ...form, clientId: event.target.value })} required>
@@ -520,6 +505,8 @@ export function AdminTransactions() {
           </Field>
         )}
         <Field label="Description"><input className={inputClass} maxLength={500} value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} /></Field>
+        <Button className="h-11 self-end md:w-fit" disabled={busy || Boolean(confirm)}>Record transaction</Button>
+        {formError && <div className="md:col-span-2"><AccountAlert message={formError} /></div>}
         {stockMove && (
           <>
             <Field label="Stock">
@@ -544,8 +531,6 @@ export function AdminTransactions() {
             {selectedBond && <p className="text-sm text-[#67758c] md:col-span-2">Face value {money(selectedBond.faceValue)} per unit</p>}
           </>
         )}
-        {formError && <div className="md:col-span-2"><AccountAlert message={formError} /></div>}
-        <Button className="md:w-fit" disabled={busy || Boolean(confirm)}>Record transaction</Button>
       </form>
       <div className="mt-6 flex flex-wrap gap-2">
         {['', 'DRAFT', 'PENDING', 'COMPLETED', 'FAILED', 'CANCELLED', 'REVERSED'].map((item) => (
@@ -881,10 +866,6 @@ export function AdminReports() {
                 </ul>
               </section>
             )}
-            <section className="mt-6 rounded-xl bg-[#edf3ff] p-6">
-              <h2 className="text-base font-semibold text-[#101b3e]">Recent export</h2>
-              <p className="mt-2 text-sm text-[#67758c]">No export has been created from this desk.</p>
-            </section>
           </>
         )}
       </Panel>
@@ -953,17 +934,60 @@ export function AdminSettings() {
               <MfaPanel />
               <Pref label="New-device alerts" body="Notify staff when a new device signs in." on={prefs.devices} onClick={() => toggle('devices')} />
             </section>
-            <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl bg-[#edf3ff] p-6">
-              <div>
-                <h2 className="text-base font-semibold text-[#101b3e]">Access administration</h2>
-                <p className="mt-2 text-sm text-[#67758c]">Manage staff roles and review workspace activity.</p>
-              </div>
-              <Link to="/admin/roles" className="text-sm font-medium text-[#2458dc]">Roles & permissions</Link>
-            </section>
+            <AdminPasswordChange accountId={data.accountId} />
           </div>
         )}
       </Panel>
     </AdminShell>
+  )
+}
+
+function AdminPasswordChange({ accountId }: { accountId: string }) {
+  const [currentPassword, setCurrentPassword] = useState('')
+  const [password, setPassword] = useState('')
+  const [confirm, setConfirm] = useState('')
+  const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
+  const [busy, setBusy] = useState(false)
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    setSuccess('')
+    if (!currentPassword) {
+      setError('Enter your password.')
+      return
+    }
+    const issue = passwordIssue(password, confirm)
+    if (issue) {
+      setError(issue)
+      return
+    }
+    setBusy(true)
+    setError('')
+    try {
+      await adminApi.setAdminPassword(accountId, { password, currentPassword })
+      setCurrentPassword('')
+      setPassword('')
+      setConfirm('')
+      setSuccess('Your password was updated.')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to update the password.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <section className="rounded-xl border border-[#e3e8f0] bg-white p-6">
+      <h2 className="font-display text-xl">Password</h2>
+      <p className="mt-2 text-sm text-[#67758c]">Change the password for the administrator who is signed in.</p>
+      <form className="mt-5 grid max-w-md gap-4" onSubmit={(event) => { void submit(event) }}>
+        <Field label="Current password"><input type="password" autoComplete="current-password" className={inputClass} value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} /></Field>
+        <Field label="New password"><input type="password" autoComplete="new-password" className={inputClass} value={password} onChange={(event) => setPassword(event.target.value)} /></Field>
+        <Field label="Confirm new password"><input type="password" autoComplete="new-password" className={inputClass} value={confirm} onChange={(event) => setConfirm(event.target.value)} /></Field>
+        {error && <p className="text-sm text-[#896b24]" role="alert">{error}</p>}
+        {success && <p className="text-sm text-[#16816b]" role="status">{success}</p>}
+        <Button className="w-fit" disabled={busy}>{busy ? 'Saving…' : 'Change password'}</Button>
+      </form>
+    </section>
   )
 }
 

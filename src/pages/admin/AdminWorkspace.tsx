@@ -128,15 +128,13 @@ export function AdminKyc() {
     return { items: clients.map((row, index) => ({ client: row, kyc: records[index] })) }
   })[0]
   const { data, error, loading } = useLoad(load)
-  const [note, setNote] = useState('')
   const rows = data?.items ?? []
   const kycOf = (row: (typeof rows)[number]) => (row.kyc?.status ?? 'NOT_SUBMITTED').toUpperCase()
   const awaiting = rows.filter((row) => kycOf(row) === 'PENDING').length
   const needs = rows.filter((row) => kycOf(row) === 'REJECTED' || kycOf(row) === 'NOT_SUBMITTED' || kycOf(row) === 'MISSING').length
   const verified = rows.filter((row) => kycOf(row) === 'APPROVED').length
   return (
-    <AdminShell crumb="KYC management" title="KYC management" subtitle="Prioritise verification reviews and outstanding client requirements." actions={<button type="button" className="inline-flex h-11 items-center rounded-lg bg-[#2458dc] px-4 text-sm font-medium text-white" onClick={() => setNote('This desk does not export a file. The queue below is the current client list.')}>Export review queue</button>}>
-      {note && <p className="mb-6 text-sm text-[#67758c]">{note}</p>}
+    <AdminShell crumb="KYC management" title="KYC management" subtitle="Prioritise verification reviews and outstanding client requirements.">
       <State loading={loading} error={error} />
       {data && (
         <div className="grid gap-6">
@@ -163,13 +161,6 @@ export function AdminKyc() {
                 </div>
               ))}
             </div>
-          </section>
-          <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl bg-[#edf3ff] p-6">
-            <div>
-              <h2 className="text-base font-semibold text-[#101b3e]">Review with context</h2>
-              <p className="mt-2 max-w-xl text-sm text-[#67758c]">Open the client record, compare submitted documents and record the reason for your decision.</p>
-            </div>
-            <Link to="/admin/clients" className="text-sm font-medium text-[#2458dc]">View client directory</Link>
           </section>
         </div>
       )}
@@ -379,14 +370,12 @@ const auditToday = new Date().toDateString()
 export function AdminAudit() {
   const load = useState(() => () => adminApi.audits())[0]
   const { data, error, loading } = useLoad(load)
-  const [note, setNote] = useState('')
   const items = data?.items ?? []
   const today = auditToday
   const eventsToday = items.filter((row) => new Date(row.timestamp).toDateString() === today).length
   const actors = new Set(items.map((row) => row.actorId)).size
   return (
-    <AdminShell crumb="Audit logs" title="Audit logs" subtitle="A chronological record of changes, access and approvals." actions={<button type="button" className="inline-flex h-11 items-center rounded-lg bg-[#2458dc] px-4 text-sm font-medium text-white" onClick={() => setNote('The audit log is read only. The table on this page is the record.')}>Export audit log</button>}>
-      {note && <p className="mb-6 text-sm text-[#67758c]">{note}</p>}
+    <AdminShell crumb="Audit logs" title="Audit logs" subtitle="A chronological record of changes, access and approvals.">
       <State loading={loading} error={error} />
       {data && (
         <div className="grid gap-6">
@@ -482,8 +471,6 @@ export function AdminUsers() {
   const { data, error, loading } = useLoad(load)
   const [note, setNote] = useState('')
   const [statusError, setStatusError] = useState('')
-  const [open, setOpen] = useState(false)
-  const [form, setForm] = useState({ name: '', email: '', role: 'Administrator' })
   const [statusById, setStatusById] = useState<Record<string, string>>({})
   const [busyId, setBusyId] = useState('')
   const [confirm, setConfirm] = useState<{ id: string; name: string; next: 'Active' | 'Suspended' } | null>(null)
@@ -507,6 +494,19 @@ export function AdminUsers() {
     setConfirm({ id: row.accountId, name: row.displayName, next })
   }
 
+  async function resendInvitation(row: ClientRow) {
+    setBusyId(row.accountId)
+    setStatusError('')
+    try {
+      await adminApi.resendInvitation(row.accountId)
+      setNote('A new access link was sent.')
+    } catch (cause) {
+      setStatusError(cause instanceof Error ? cause.message : 'The access link was not sent.')
+    } finally {
+      setBusyId('')
+    }
+  }
+
   async function applyStatus() {
     if (!confirm) return
     const pending = confirm
@@ -525,27 +525,7 @@ export function AdminUsers() {
   }
 
   return (
-    <AdminShell crumb="User management" title="User management" subtitle="Manage team access, invitations and assigned roles." actions={<button type="button" className="inline-flex h-11 items-center rounded-lg bg-[#2458dc] px-4 text-sm font-medium text-white" onClick={() => setOpen(true)}>Invite user</button>}>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent>
-          <DialogTitle>Invite a team member</DialogTitle>
-          <DialogDescription>Staff invitations are not stored. Client accounts are created from Clients.</DialogDescription>
-          <div className="mt-5 grid gap-4">
-            <label className="text-sm font-medium">Name<input className="mt-2 h-11 w-full rounded-lg border border-[#e3e8f0] px-3 font-normal" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} /></label>
-            <label className="text-sm font-medium">Email<input type="email" className="mt-2 h-11 w-full rounded-lg border border-[#e3e8f0] px-3 font-normal" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} /></label>
-            <label className="text-sm font-medium">Role
-              <select className="mt-2 h-11 w-full rounded-lg border border-[#e3e8f0] px-3 font-normal" value={form.role} onChange={(event) => setForm({ ...form, role: event.target.value })}>
-                <option>Administrator</option>
-                <option>Client</option>
-              </select>
-            </label>
-          </div>
-          <div className="mt-6 flex gap-3">
-            <button type="button" className="h-11 rounded-lg border border-[#e3e8f0] px-4 text-sm font-medium text-[#2458dc]" onClick={() => setOpen(false)}>Cancel</button>
-            <button type="button" className="h-11 flex-1 rounded-lg bg-[#2458dc] text-sm font-medium text-white" onClick={() => { setNote('No invitation was sent.'); setOpen(false) }}>Close</button>
-          </div>
-        </DialogContent>
-      </Dialog>
+    <AdminShell crumb="User management" title="User management" subtitle="Manage team access, invitations and assigned roles.">
       <Dialog open={Boolean(confirm)} onOpenChange={(next) => { if (!next) setConfirm(null) }}>
         <DialogContent>
           <DialogTitle>{confirm?.next === 'Suspended' ? `Suspend ${confirm.name}` : `Activate ${confirm?.name ?? ''}`}</DialogTitle>
@@ -596,6 +576,11 @@ export function AdminUsers() {
                     <span>{row.accountId === selfId ? (ownMfa?.enrolled ? 'On' : ownMfa ? 'Off' : '…') : 'Not listed'}</span>
                     <span className={statusClass(status)}>{status}</span>
                     <span className="flex flex-col items-start gap-1">
+                      {!administrator && (
+                        <button type="button" className="font-medium text-[#2458dc] disabled:opacity-50" disabled={busyId === row.accountId} onClick={() => void resendInvitation(row)}>
+                          Resend invitation
+                        </button>
+                      )}
                       {administrator && (
                         <button type="button" className="font-medium text-[#2458dc] disabled:opacity-50" disabled={busyId === row.accountId} onClick={() => askStatus(row)}>
                           {status === 'Suspended' ? 'Activate' : 'Suspend'}
@@ -604,17 +589,11 @@ export function AdminUsers() {
                       {administrator && row.accountId !== selfId && (
                         <button type="button" className="font-medium text-[#2458dc]" onClick={() => { setStatusError(''); setPasswordFor(row) }}>Set password</button>
                       )}
-                      <Link to="/admin/roles" className="font-medium text-[#2458dc]">View role</Link>
                     </span>
                   </div>
                 )
               })}
             </div>
-          </section>
-          <section className="rounded-xl bg-[#edf3ff] p-6">
-            <h2 className="text-base font-semibold text-[#101b3e]">Access is role based</h2>
-            <p className="mt-2 text-sm text-[#67758c]">Review each role’s permissions before assigning access to a new team member.</p>
-            <Link to="/admin/roles" className="mt-4 inline-flex text-sm font-medium text-[#2458dc]">Roles & permissions</Link>
           </section>
         </div>
       )}

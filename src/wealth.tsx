@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { WealthContext } from '@/wealth-context'
 import { api, ApiError, unreachableServiceMessage, type Account, type Banking, type Bootstrap, type DocumentDetail, type FundingResult } from '@/lib/api'
+import { sessionAccess } from '@/lib/portal'
 
 export type Overlay =
   | { type: 'none' }
   | { type: 'search' }
   | { type: 'notifications' }
-  | { type: 'account-menu' }
   | { type: 'logout' }
   | { type: 'mobile-nav' }
   | { type: 'allocation'; key: string }
@@ -33,16 +33,23 @@ export type Overlay =
 
 export type AuthState = 'loading' | 'anonymous' | 'ready' | 'error'
 
+export type SessionCheck =
+  | { status: 'ready'; signedIn: boolean; role: 'CLIENT' | 'ADMIN'; recognized: boolean }
+  | { status: 'anonymous'; recognized: boolean }
+  | { status: 'error' }
+  | { status: 'stale' }
+
 export type WealthValue = {
   data: Bootstrap | null
   auth: AuthState
+  recognized: boolean
   loading: boolean
   error: string
   overlay: Overlay
   setOverlay: (overlay: Overlay) => void
   restoreFocus: () => void
   close: () => void
-  reload: () => Promise<void>
+  reload: () => Promise<SessionCheck>
   depositAmount: number
   withdrawAmount: number
   setDepositAmount: (amount: number) => void
@@ -66,6 +73,7 @@ export type WealthValue = {
 export function WealthProvider({ children }: { children: ReactNode }) {
   const [data, setData] = useState<Bootstrap | null>(null)
   const [auth, setAuth] = useState<AuthState>('loading')
+  const [recognized, setRecognized] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [overlay, setOverlay] = useState<Overlay>({ type: 'none' })
@@ -77,6 +85,7 @@ export function WealthProvider({ children }: { children: ReactNode }) {
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState('')
   const focusTrigger = useRef<HTMLElement | null>(null)
+  const bootstrapSeq = useRef(0)
 
   const rememberTrigger = useCallback(() => {
     if (focusTrigger.current) return
@@ -95,47 +104,84 @@ export function WealthProvider({ children }: { children: ReactNode }) {
     target?.focus()
   }, [])
 
-  const reload = useCallback(async () => {
-    setError('')
+  const reload = useCallback(async (): Promise<SessionCheck> => {
+    const seq = ++bootstrapSeq.current
     try {
       const next = await api.bootstrap()
+      if (seq !== bootstrapSeq.current) return { status: 'stale' }
+      const access = sessionAccess(next)
+      if (!access.signedIn) {
+        setError('')
+        setData(null)
+        setDraft(null)
+        setBankDraft(null)
+        setAuth('anonymous')
+        setRecognized(access.recognized)
+        return { status: 'anonymous', recognized: access.recognized }
+      }
+      setError('')
       setData(next)
       setDraft(next.account)
       setBankDraft(next.banking)
       setAuth('ready')
+      setRecognized(access.recognized)
+      return { status: 'ready', signedIn: true, role: next.session.role, recognized: access.recognized }
     } catch (cause) {
+      if (seq !== bootstrapSeq.current) return { status: 'stale' }
       const status = cause instanceof ApiError ? cause.status : 0
       if (status === 401) {
+        const browserRecognized = cause instanceof ApiError && cause.recognized === true
         setData(null)
         setDraft(null)
         setBankDraft(null)
         setAuth('anonymous')
         setError('')
-      } else {
-        setError(cause instanceof ApiError ? cause.message : unreachableServiceMessage(cause))
-        setAuth((current) => (current === 'ready' ? 'ready' : 'error'))
+        setRecognized(browserRecognized)
+        return { status: 'anonymous', recognized: browserRecognized }
       }
+      setError(cause instanceof ApiError ? cause.message : unreachableServiceMessage(cause))
+      setAuth((current) => (current === 'ready' ? 'ready' : 'error'))
+      return { status: 'error' }
     } finally {
-      setLoading(false)
+      if (seq === bootstrapSeq.current) setLoading(false)
     }
   }, [])
 
   useEffect(() => {
+    const seq = ++bootstrapSeq.current
     let live = true
     void api.bootstrap()
       .then((next) => {
-        if (!live) return
+        if (!live || seq !== bootstrapSeq.current) return
+        const access = sessionAccess(next)
+        if (!access.signedIn) {
+          setError('')
+          setData(null)
+          setDraft(null)
+          setBankDraft(null)
+          setAuth('anonymous')
+          setRecognized(access.recognized)
+          setLoading(false)
+          return
+        }
+        setError('')
         setData(next)
         setDraft(next.account)
         setBankDraft(next.banking)
         setAuth('ready')
+        setRecognized(access.recognized)
         setLoading(false)
       })
       .catch((cause: unknown) => {
-        if (!live) return
+        if (!live || seq !== bootstrapSeq.current) return
         const status = cause instanceof ApiError ? cause.status : 0
         if (status === 401) {
+          setData(null)
+          setDraft(null)
+          setBankDraft(null)
           setAuth('anonymous')
+          setError('')
+          setRecognized(cause instanceof ApiError && cause.recognized === true)
         } else {
           setError(cause instanceof ApiError ? cause.message : unreachableServiceMessage(cause))
           setAuth('error')
@@ -179,6 +225,7 @@ export function WealthProvider({ children }: { children: ReactNode }) {
   const value = useMemo<WealthValue>(() => ({
     data,
     auth,
+    recognized,
     loading,
     error,
     overlay,
@@ -299,7 +346,7 @@ export function WealthProvider({ children }: { children: ReactNode }) {
       setActionError('')
       return true
     },
-  }), [actionError, auth, bankDraft, busy, data, depositAmount, document, draft, error, loading, openDocument, openOverlay, overlay, reload, restoreFocus, withdrawAmount])
+  }), [actionError, auth, bankDraft, busy, data, depositAmount, document, draft, error, loading, openDocument, openOverlay, overlay, recognized, reload, restoreFocus, withdrawAmount])
 
   return <WealthContext.Provider value={value}>{children}</WealthContext.Provider>
 }

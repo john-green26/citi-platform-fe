@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { Shell } from '@/components/Shell'
 import { Button } from '@/components/ui/button'
 import { Field, Input } from '@/components/ui/input'
@@ -28,7 +28,6 @@ export function AccountTabs({ current }: { current: string }) {
 
 export function AccountPage() {
   const { data, draft, setDraft, setOverlay, saveProfile, busy, actionError } = useWealth()
-  const navigate = useNavigate()
   if (!data || !draft) return null
   const set = (key: keyof typeof draft, value: string) => setDraft({ ...draft, [key]: value })
   return (
@@ -100,11 +99,6 @@ export function AccountPage() {
               <Info label="Base currency" value={data.account.baseCurrency} />
               <Info label="Account status" value={data.account.status} />
             </dl>
-          </section>
-          <section className="rounded-xl bg-[#101b3e] p-6 text-white">
-            <h2 className="font-display text-xl">Your security, in your control</h2>
-            <p className="mt-2 text-sm leading-5 text-[#a6bef7]">Review your password and account access settings.</p>
-            <button type="button" className="mt-4 inline-flex h-11 items-center text-sm font-medium text-white" onClick={() => navigate('/security')}>Manage security</button>
           </section>
         </aside>
       </div>
