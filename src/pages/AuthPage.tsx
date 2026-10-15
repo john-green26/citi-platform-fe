@@ -97,7 +97,7 @@ export function LoginPage({ workspace = 'client' }: { workspace?: 'client' | 'ma
           <div className="min-h-4 flex-1" />
           <p className="flex items-center gap-3 text-xs leading-[17px] text-[#a6bef7]">
             <FigmaIcon name="shield" />
-            {workspace === 'manager' ? 'Manager workspace' : 'Client portal · Design concept'}
+            {workspace === 'manager' ? 'Manager workspace' : 'Client portal ·  '}
           </p>
         </aside>
         <div className="flex min-w-0 flex-1 items-center justify-center">
@@ -210,7 +210,7 @@ export function EmailVerificationPage() {
             <Capability icon="file" title="Keep everything together" body="Account documents and details, in one place." />
           </div>
           <div className="min-h-4 flex-1" />
-          <p className="flex items-center gap-3 text-xs leading-[17px] text-[#a6bef7]"><FigmaIcon name="shield" />Client portal · Design concept</p>
+          <p className="flex items-center gap-3 text-xs leading-[17px] text-[#a6bef7]"><FigmaIcon name="shield" />Client portal ·  </p>
         </aside>
         <div className="flex min-w-0 flex-1 items-center justify-center">
           <form className="flex w-full max-w-[420px] flex-col gap-6" onSubmit={(event) => { event.preventDefault(); void confirm() }}>
@@ -514,7 +514,7 @@ export function AuthFrame({ icon, back, workspace = 'client', children }: { icon
             )}
           </div>
           <div className="min-h-4 flex-1" />
-          <p className="flex items-center gap-3 text-xs leading-[17px] text-[#a6bef7]"><FigmaIcon name="shield" />{manager ? 'Manager workspace · Design concept' : 'Client portal · Design concept'}</p>
+          <p className="flex items-center gap-3 text-xs leading-[17px] text-[#a6bef7]"><FigmaIcon name="shield" />{manager ? 'Manager workspace ·  ' : 'Client portal ·  '}</p>
         </aside>
         <div className="flex min-w-0 flex-1 items-center justify-center">
           <div className="flex w-full max-w-[420px] flex-col gap-6">
@@ -568,7 +568,7 @@ export function SignInHelpPage({ workspace = 'client' }: { workspace?: 'client' 
             )}
           </div>
           <div className="min-h-4 flex-1" />
-          <p className="flex items-center gap-3 text-xs leading-[17px] text-[#a6bef7]"><FigmaIcon name="shield" />{manager ? 'Manager workspace · Design concept' : 'Client portal · Design concept'}</p>
+          <p className="flex items-center gap-3 text-xs leading-[17px] text-[#a6bef7]"><FigmaIcon name="shield" />{manager ? 'Manager workspace ·  ' : 'Client portal ·  '}</p>
         </aside>
         <div className="flex min-w-0 flex-1 items-center justify-center">
           <div className="flex w-full max-w-[420px] flex-col gap-6">
@@ -639,7 +639,7 @@ export function PortalStatusPage({ title, body, action, to, icon = 'clock20', ic
             )}
           </div>
           <div className="min-h-4 flex-1" />
-          <p className="flex items-center gap-3 text-xs leading-[17px] text-[#a6bef7]"><FigmaIcon name="shield" />{manager ? 'Manager workspace · Design concept' : 'Client portal · Design concept'}</p>
+          <p className="flex items-center gap-3 text-xs leading-[17px] text-[#a6bef7]"><FigmaIcon name="shield" />{manager ? 'Manager workspace ·  ' : 'Client portal ·  '}</p>
         </aside>
         <div className="flex min-w-0 flex-1 items-center justify-center">
           <div className="flex w-full max-w-[420px] flex-col gap-6">
